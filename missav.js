@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.13.3
-// @description  完全使用网站自己的视频控件；“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷，并屏蔽悬浮广告；BTSOW 页面同步整合性冷淡排版、复制磁力与 Download To Nas
+// @version      1.14.1
+// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（全屏可用）；“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷，并屏蔽悬浮广告；BTSOW 页面同步整合性冷淡排版、复制磁力与 Download To Nas
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
@@ -3906,6 +3906,7 @@
     var href;
     var row;
     var meta;
+    var others;
     var tags;
     var spans;
     var s;
@@ -3918,6 +3919,16 @@
       row = a.closest ? a.closest("tr") : null;
       if (!row) row = a.parentElement;
       meta = textOf(row);
+      /* 表格行：体积和日期只从名称以外的单元格里找，避免名称末尾的数字和体积粘在一起 */
+      if (row && row.tagName === "TR" && row.children.length > 1) {
+        others = Array.prototype.filter
+          .call(row.children, function (cell) {
+            return !cell.contains(a);
+          })
+          .map(textOf)
+          .join(" ");
+        if (/\d\s*[TGMK]i?B/i.test(others)) meta = others;
+      }
       tags = [];
       spans = row ? row.querySelectorAll("span") : [];
       for (s = 0; s < spans.length; s++) {
@@ -3928,11 +3939,45 @@
         href: href,
         name: textOf(a) || href.slice(0, 60),
         tags: tags,
-        size: (meta.match(/\d+(?:\.\d+)?\s*(?:TB|GB|MB|KB)/i) || [""])[0],
+        size: (meta.match(/\d+(?:\.\d+)?\s*[TGMK]i?B/i) || [""])[0],
         date: (meta.match(/\d{4}-\d{2}-\d{2}/) || [""])[0]
       });
     }
     return list;
+  }
+
+  /* 体积文字转字节数，缺失或无法识别按 0 处理 */
+  function magnetBytes(size) {
+    var m = String(size || "").match(/(\d+(?:\.\d+)?)\s*([TGMK])/i);
+    var power;
+    if (!m) return 0;
+    power = { T: 4, G: 3, M: 2, K: 1 }[m[2].toUpperCase()];
+    return parseFloat(m[1]) * Math.pow(1024, power);
+  }
+
+  /* 名称带 av 中文字幕标记：C、-C、UC、ch、chs、cht，或“中文字幕”“字幕”“中字”等 */
+  function magnetHasSub(name) {
+    var text = String(name || "").replace(/[\u200b-\u200d\u2060\ufeff]/g, "");
+    if (/中文字幕|中字|字幕|简中|繁中|中文/.test(text)) return true;
+    /* 紧跟在番号数字后面：ABP123C、ABP-123ch */
+    if (/[a-z]-?\d{2,6}(?:uc|c|ch[st]?)(?![a-z0-9])/i.test(text)) return true;
+    /* 独立的一段：ABP-123-C、ABP-123_UC、ABP-123 ch */
+    return /(?:^|[^a-z0-9])(?:uc|c|ch[st]?)(?![a-z0-9])/i.test(text);
+  }
+
+  /* 带中文字幕标记的排前面；同一组内按体积从大到小；体积相同保持原来的先后 */
+  function sortMagnets(list) {
+    var rows = list.map(function (item, index) {
+      return { item: item, index: index, sub: magnetHasSub(item.name), bytes: magnetBytes(item.size) };
+    });
+    rows.sort(function (a, b) {
+      if (a.sub !== b.sub) return a.sub ? -1 : 1;
+      if (a.bytes !== b.bytes) return b.bytes - a.bytes;
+      return a.index - b.index;
+    });
+    return rows.map(function (row) {
+      return row.item;
+    });
   }
 
   function closeMagnets() {
@@ -3941,7 +3986,7 @@
   }
 
   function openMagnets() {
-    var items = readMagnets();
+    var items = sortMagnets(readMagnets());
     var wrap;
     var sheet;
     var head;
@@ -4928,6 +4973,455 @@
     document.addEventListener("webkitfullscreenchange", keepLandscapeControls);
   }
 
+  /* ================= 播放器叠加：双击三分区 + 5m/3m/1m 快进快退 =================
+   * 不接管网站的播放器和控制条，只在其容器里叠加：
+   * 左 1/3 双击快退 15 秒，中 1/3 双击播放/暂停，右 1/3 双击快进 15 秒；
+   * 控制条上方多一排 5m / 3m / 1m 快退快进按钮，全屏时同样显示。
+   * 单击不受影响：先等一个双击间隔，没有第二下就把原来的点击补发给网站。 */
+
+  var TAP_CSS =
+    "#via-tap-hud{position:absolute;left:0;top:0;right:0;bottom:0;z-index:7;pointer-events:none;overflow:hidden;}" +
+    "#via-tap-hud .via-t-side{position:absolute;top:0;bottom:0;width:33.333%;display:flex;align-items:center;justify-content:center;" +
+    "opacity:0;color:#fff;font-weight:400;line-height:1;text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 8px rgba(0,0,0,.65);}" +
+    "#via-tap-hud .via-t-side.left{left:0;}" +
+    "#via-tap-hud .via-t-side.right{right:0;}" +
+    "#via-tap-hud .via-t-side.on{animation:via-tap-fade .9s ease forwards;}" +
+    "#via-tap-hud .via-t-flash{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;" +
+    "background:rgba(0,0,0,.58);color:#fff;display:none;align-items:center;justify-content:center;}" +
+    "#via-tap-hud .via-t-flash.on{display:flex;animation:via-tap-pulse .45s ease forwards;}" +
+    "#via-skip-bar{position:absolute;left:0;right:0;bottom:56px;z-index:6;display:flex;justify-content:space-between;align-items:flex-end;" +
+    "padding:0 8px 2px;pointer-events:none;color:#fff;transition:opacity .25s ease;}" +
+    ".plyr--hide-controls #via-skip-bar{opacity:0;visibility:hidden;}" +
+    "#via-skip-bar .via-skip-group{display:flex;gap:2px;pointer-events:auto;}" +
+    "#via-skip-bar button{appearance:none;-webkit-appearance:none;background:transparent;border:0;color:inherit;padding:6px 8px;margin:0;" +
+    "border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:40px;line-height:1;}" +
+    "#via-skip-bar button svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8));}" +
+    "#via-skip-bar button span{font-size:11px;margin-top:2px;text-shadow:0 1px 2px rgba(0,0,0,.9);}" +
+    ".plyr--fullscreen-active #via-skip-bar{padding:0 16px 4px;}" +
+    ".plyr--fullscreen-active #via-skip-bar button{min-width:56px;padding:8px 12px;}" +
+    ".plyr--fullscreen-active #via-skip-bar button span{font-size:13px;}" +
+    "@keyframes via-tap-fade{0%{opacity:0}10%{opacity:1}65%{opacity:1}100%{opacity:0}}" +
+    "@keyframes via-tap-pulse{0%{transform:scale(.82);opacity:.55}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1);opacity:1}}";
+
+  function installPlayerTaps() {
+    var SEEK = 15;
+    var GAP = 280;
+    var SKIPS = [300, 180, 60];
+    var pending = null;
+    var pendingTimer = 0;
+    var replaying = false;
+    var touchAt = 0;
+    var touchX = 0;
+    var touchY = 0;
+    var touchMoved = false;
+    var touchMulti = false;
+    var lastTouch = 0;
+    var handledTouchAt = 0;
+    var lastBtnTouch = 0;
+    var seekTarget = null;
+    var seekIssued = null;
+    var seekWasPlaying = false;
+    var seekGuard = 0;
+    var seekWatch = 0;
+    var streak = 0;
+    var streakSide = "";
+    var streakTimer = 0;
+    var flashTimer = 0;
+
+    function mainVideo() {
+      return $(".plyr video") || $("#player video");
+    }
+
+    function box() {
+      var v = mainVideo();
+      return v && v.closest ? v.closest(".plyr") : null;
+    }
+
+    function inChrome(node) {
+      return Boolean(node && node.closest && node.closest(".plyr__controls,.plyr__menu,#via-skip-bar"));
+    }
+
+    function inVideoArea(node) {
+      return Boolean(node && node.closest && node.closest(".plyr") && !inChrome(node) && mainVideo());
+    }
+
+    function pointOf(event) {
+      var t = (event.changedTouches && event.changedTouches[0]) || (event.touches && event.touches[0]);
+      if (t) return { x: t.clientX, y: t.clientY };
+      return { x: event.clientX || 0, y: event.clientY || 0 };
+    }
+
+    function zoneOf(x) {
+      var b = box();
+      var r = b ? b.getBoundingClientRect() : { left: 0, right: window.innerWidth, width: window.innerWidth };
+      var dpr = window.devicePixelRatio || 1;
+      var w = r.width || 1;
+      var local;
+      if ((x < r.left - 2 || x > r.right + 2) && dpr > 1 && x / dpr >= r.left - 4 && x / dpr <= r.right + 4) x = x / dpr;
+      local = x - r.left;
+      if (local < w / 3) return "left";
+      if (local > (w * 2) / 3) return "right";
+      return "center";
+    }
+
+    function clampTime(time, duration) {
+      if (time < 0) return 0;
+      if (duration && isFinite(duration) && time > duration) return duration;
+      return time;
+    }
+
+    /* 同一时刻只发一次 seek，等 seeked 后再补发最新目标，避免 seek 叠加卡住（沿用 1.12.0 的做法） */
+    function queueSeek(delta) {
+      var v = mainVideo();
+      var base;
+      if (!v) return;
+      base = seekTarget !== null ? seekTarget : v.currentTime || 0;
+      if (seekTarget === null) seekWasPlaying = !v.paused;
+      seekTarget = clampTime(base + delta, v.duration);
+      if (v.seeking && seekIssued !== null) return;
+      flushSeek();
+    }
+
+    function flushSeek() {
+      var v = mainVideo();
+      if (seekTarget === null || !v) return;
+      seekIssued = seekTarget;
+      try {
+        v.currentTime = seekTarget;
+      } catch (e) {}
+      if (seekGuard) window.clearTimeout(seekGuard);
+      seekGuard = window.setTimeout(function () {
+        seekGuard = 0;
+        finishSeek(v);
+      }, 3000);
+    }
+
+    function finishSeek(v) {
+      var wasPlaying = seekWasPlaying;
+      var maybe;
+      seekTarget = null;
+      seekIssued = null;
+      if (seekGuard) {
+        window.clearTimeout(seekGuard);
+        seekGuard = 0;
+      }
+      if (!v) return;
+      if (wasPlaying && v.paused) {
+        maybe = v.play();
+        if (maybe && maybe.catch) maybe.catch(function () {});
+      }
+      if (wasPlaying) watchStall(v);
+    }
+
+    function onSeeked() {
+      if (seekTarget === null) return;
+      if (seekTarget !== seekIssued) {
+        flushSeek();
+        return;
+      }
+      finishSeek(mainVideo());
+    }
+
+    /* seek 之后画面不动时，重新拉流并轻推一下 */
+    function watchStall(v) {
+      var t0 = v.currentTime;
+      if (seekWatch) window.clearTimeout(seekWatch);
+      seekWatch = window.setTimeout(function () {
+        var hls;
+        seekWatch = 0;
+        if (v.paused || v.seeking || v.ended) return;
+        if (Math.abs(v.currentTime - t0) > 0.05) return;
+        try {
+          hls = window.__viaHls || v.hls || window.hls;
+          if (hls && typeof hls.startLoad === "function") hls.startLoad(-1);
+        } catch (e) {}
+        try {
+          v.currentTime = t0 + 0.1;
+        } catch (e2) {}
+      }, 2500);
+    }
+
+    function fmtSecs(sec) {
+      if (sec < 60) return sec + "s";
+      if (sec % 60 === 0) return sec / 60 + "m";
+      return Math.floor(sec / 60) + "m" + (sec % 60) + "s";
+    }
+
+    function ensureHud() {
+      var b = box();
+      var hud = document.getElementById("via-tap-hud");
+      var width;
+      if (!b) return null;
+      if (!hud) {
+        hud = document.createElement("div");
+        hud.id = "via-tap-hud";
+        hud.innerHTML = '<div class="via-t-side left"></div><div class="via-t-side right"></div><div class="via-t-flash"></div>';
+      }
+      if (hud.parentNode !== b) b.appendChild(hud);
+      width = b.getBoundingClientRect().width || 360;
+      hud.style.fontSize = Math.max(16, Math.round(width / 22)) + "px";
+      return hud;
+    }
+
+    function showSeek(side, secs) {
+      var hud = ensureHud();
+      var el;
+      var other;
+      if (!hud) return;
+      if (streakSide !== side) streak = 0;
+      streakSide = side;
+      streak += secs;
+      if (streakTimer) window.clearTimeout(streakTimer);
+      streakTimer = window.setTimeout(function () {
+        streak = 0;
+        streakSide = "";
+      }, 900);
+      el = hud.querySelector(".via-t-side." + side);
+      other = hud.querySelector(".via-t-side." + (side === "left" ? "right" : "left"));
+      if (other) other.classList.remove("on");
+      if (!el) return;
+      el.textContent = (side === "left" ? "-" : "+") + fmtSecs(streak);
+      el.classList.remove("on");
+      void el.offsetWidth;
+      el.classList.add("on");
+    }
+
+    function flashPlay(playing) {
+      var hud = ensureHud();
+      var el = hud && hud.querySelector(".via-t-flash");
+      if (!el) return;
+      el.innerHTML = playing
+        ? '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+        : '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+      el.classList.remove("on");
+      void el.offsetWidth;
+      el.classList.add("on");
+      if (flashTimer) window.clearTimeout(flashTimer);
+      flashTimer = window.setTimeout(function () {
+        el.classList.remove("on");
+      }, 600);
+    }
+
+    function togglePlay(v) {
+      var willPlay = v.paused;
+      var maybe;
+      if (willPlay) {
+        maybe = v.play();
+        if (maybe && maybe.catch) maybe.catch(function () {});
+      } else {
+        v.pause();
+      }
+      flashPlay(willPlay);
+    }
+
+    function apply(zone) {
+      var v = mainVideo();
+      if (!v) return;
+      if (zone === "left") {
+        queueSeek(-SEEK);
+        showSeek("left", SEEK);
+      } else if (zone === "right") {
+        queueSeek(SEEK);
+        showSeek("right", SEEK);
+      } else {
+        togglePlay(v);
+      }
+    }
+
+    /* 第二下没来：把原来的单击补发给网站，保持网站自己的单击行为 */
+    function replay() {
+      var p = pending;
+      pending = null;
+      pendingTimer = 0;
+      if (!p || !p.target || !document.documentElement.contains(p.target)) return;
+      replaying = true;
+      try {
+        p.target.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y })
+        );
+      } catch (e) {}
+      replaying = false;
+    }
+
+    function handleTap(event) {
+      var p;
+      if (!inVideoArea(event.target)) return false;
+      p = pointOf(event);
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (pending) {
+        window.clearTimeout(pendingTimer);
+        pending = null;
+        pendingTimer = 0;
+        apply(zoneOf(p.x));
+        return true;
+      }
+      pending = { target: event.target, x: p.x, y: p.y };
+      pendingTimer = window.setTimeout(replay, GAP);
+      return true;
+    }
+
+    function press(el, fn) {
+      el.addEventListener(
+        "touchend",
+        function (event) {
+          lastBtnTouch = Date.now();
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          if (!touchMoved) fn();
+        },
+        { capture: true, passive: false }
+      );
+      el.addEventListener(
+        "click",
+        function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          if (Date.now() - lastBtnTouch < 700) return;
+          fn();
+        },
+        true
+      );
+    }
+
+    function skipIcon(dir) {
+      if (dir < 0) {
+        return '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11 18V6l-8.5 6zm.5-6l8.5 6V6z"/></svg>';
+      }
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4 18l8.5-6L4 6zm9-12v12l8.5-6z"/></svg>';
+    }
+
+    function buildBar() {
+      var bar = document.createElement("div");
+      var left = document.createElement("div");
+      var right = document.createElement("div");
+      var i;
+      function add(group, secs, dir) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.innerHTML = skipIcon(dir) + "<span>" + fmtSecs(secs) + "</span>";
+        press(btn, function () {
+          queueSeek(dir * secs);
+          showSeek(dir < 0 ? "left" : "right", secs);
+        });
+        group.appendChild(btn);
+      }
+      bar.id = "via-skip-bar";
+      left.className = "via-skip-group";
+      right.className = "via-skip-group";
+      for (i = 0; i < SKIPS.length; i++) add(left, SKIPS[i], -1);
+      for (i = SKIPS.length - 1; i >= 0; i--) add(right, SKIPS[i], 1);
+      bar.appendChild(left);
+      bar.appendChild(right);
+      return bar;
+    }
+
+    /* 按钮条贴在网站控制条上方；控制条高度在全屏时会变，所以每次都量 */
+    function ensureBar() {
+      var b = box();
+      var bar = document.getElementById("via-skip-bar");
+      var controls;
+      if (!b) return;
+      if (!bar) bar = buildBar();
+      if (bar.parentNode !== b) b.appendChild(bar);
+      controls = b.querySelector(".plyr__controls");
+      if (controls && controls.offsetHeight > 0) bar.style.bottom = controls.offsetHeight + 4 + "px";
+    }
+
+    function ensureStyle() {
+      var style = document.getElementById("via-tap-style");
+      var parent = document.head || document.documentElement;
+      if (style || !parent) return;
+      style = document.createElement("style");
+      style.id = "via-tap-style";
+      style.textContent = TAP_CSS;
+      parent.appendChild(style);
+    }
+
+    function tick() {
+      var v = mainVideo();
+      if (!v) return;
+      ensureStyle();
+      if (!v.__viaTapHook) {
+        v.__viaTapHook = true;
+        v.addEventListener("seeked", onSeeked);
+      }
+      ensureBar();
+    }
+
+    document.addEventListener(
+      "touchstart",
+      function (event) {
+        var t = event.touches && event.touches[0];
+        if (!t) return;
+        if (event.touches.length === 1) {
+          touchAt = Date.now();
+          touchX = t.clientX;
+          touchY = t.clientY;
+          touchMoved = false;
+          touchMulti = false;
+        } else {
+          touchMulti = true;
+        }
+      },
+      { capture: true, passive: true }
+    );
+    document.addEventListener(
+      "touchmove",
+      function (event) {
+        var t = event.touches && event.touches[0];
+        if (!t || touchMoved) return;
+        if (Math.abs(t.clientX - touchX) > 10 || Math.abs(t.clientY - touchY) > 10) touchMoved = true;
+      },
+      { capture: true, passive: true }
+    );
+    document.addEventListener(
+      "touchend",
+      function (event) {
+        lastTouch = Date.now();
+        if (touchMoved || touchMulti || Date.now() - touchAt > 450) return;
+        if (event.touches && event.touches.length) return;
+        if (handleTap(event)) handledTouchAt = Date.now();
+      },
+      { capture: true, passive: false }
+    );
+    document.addEventListener(
+      "click",
+      function (event) {
+        if (replaying) return;
+        if (Date.now() - handledTouchAt < 700) {
+          if (inVideoArea(event.target)) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+          }
+          return;
+        }
+        if (Date.now() - lastTouch < 700) return;
+        handleTap(event);
+      },
+      true
+    );
+    document.addEventListener(
+      "dblclick",
+      function (event) {
+        if (!inVideoArea(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+      },
+      true
+    );
+    document.addEventListener("fullscreenchange", tick);
+    document.addEventListener("webkitfullscreenchange", tick);
+    window.addEventListener("resize", tick);
+    window.setInterval(tick, 500);
+    tick();
+  }
+
   /* ================= BTSOW 页面（整合自 bts_web_tool） =================
    * 性冷淡排版 + 搜索结果“复制”磁力 + 详情页“Download To Nas”。
    * NAS 按钮直接复用上面的 NAS 迅雷接口与设置面板，账号配置与 MissAV 页面共用。 */
@@ -5674,6 +6168,7 @@ html.btsow-cold .via-nasxl-btn:active:not(:disabled) {
   installLocationHooks();
   installClickGuard();
   injectPageGestureHook();
+  installPlayerTaps();
   disablePopHandlers();
   injectAdCss();
   startFloatingAdWatch();
