@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.11.0
-// @description  单击开关控制条，双击快进快退，左右拖动调整进度，左滑调节视频亮度，右滑调节视频音量，长按拖动进度，左上角显示网速和视频真实分辨率，下载按钮左侧可上拉切换清晰度，“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷
+// @version      1.12.0
+// @description  单击开关控制条，双击快进快退，左上角显示网速和视频真实分辨率，下载按钮左侧可上拉切换清晰度，“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
@@ -420,22 +420,15 @@
     var seekTimer = 0;
     var sideTimer = 0;
     var inlineArea = 0;
-    var BRIGHT_KEY = "via-missav-video-bright";
-    var BRIGHT_MIN = 0.15;
-    var brightLevel = 1;
-    var slide = null;
-    var seekAcc = 0;
-    var seekBase = 0;
-    var seekCommitTimer = 0;
-    var scrubSeekAt = 0;
-    var scrubSeekTimer = 0;
-    var scrubSeekTime = null;
-    var longTimer = 0;
-    var skipTap = 0;
-    var thumbCues = null;
-    var thumbLoading = false;
-    var thumbKey = "";
-    var thumbSheets = {};
+    var seekTarget = null;
+    var seekIssued = null;
+    var seekWasPlaying = false;
+    var seekGuard = 0;
+    var seekWatch = 0;
+    var touchAt = 0;
+    var touchX = 0;
+    var touchY = 0;
+    var touchMoved = false;
 
     /* 页面里推荐卡片有一堆隐藏的预览 video，而且排在主播放器前面，必须明确选主视频 */
     function videoEl() {
@@ -759,15 +752,6 @@
         "#via-missav-hud .via-face{position:relative;z-index:1;color:#fff;font-weight:400;letter-spacing:0;line-height:1;" +
         "padding:0;margin:0;border:0;border-radius:0;background:transparent;" +
         "text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 8px rgba(0,0,0,.65);}" +
-        "#via-missav-hud .via-level{position:absolute;top:50%;transform:translateY(-50%);color:#fff;font-weight:400;line-height:1.25;text-align:center;display:none;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 8px rgba(0,0,0,.65);}" +
-        "#via-missav-hud .via-level.on{display:block;}" +
-        "#via-missav-hud .via-level.left{left:16%;}" +
-        "#via-missav-hud .via-level.right{right:16%;}" +
-        "#via-missav-hud .via-level b{display:block;font-weight:400;margin-top:6px;}" +
-        "#via-missav-hud .via-scrub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;text-align:center;pointer-events:none;}" +
-        "#via-missav-hud .via-scrub.on{display:block;}" +
-        "#via-missav-hud .via-pip{display:none!important;}" +
-        "#via-missav-hud .via-scrub-time{margin-top:8px;color:#fff;font-weight:400;text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 8px rgba(0,0,0,.65);}" +
         "#via-missav-hud .via-flash{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:100%;background:rgba(0,0,0,.58);color:#fff;display:none;align-items:center;justify-content:center;}" +
         "#via-missav-hud .via-flash.on{display:flex;animation:via-play-pulse .4s ease;}" +
         "#via-missav-stats{position:fixed;left:0;top:0;width:0;height:0;z-index:2147482999;pointer-events:none;overflow:visible;display:none;}" +
@@ -1036,8 +1020,6 @@
     function hideHud() {
       var wrap = document.getElementById("via-missav-hud");
       if (!wrap) return;
-      if (slide && slide.mode) return;
-      if (wrap.querySelector(".via-level.on, .via-scrub.on")) return;
       wrap.classList.remove("via-hud-on");
       wrap.style.width = "0";
       wrap.style.height = "0";
@@ -1070,13 +1052,6 @@
           '<div class="via-side left"><div class="via-face"></div></div>' +
           '<div class="via-side right"><div class="via-face"></div></div>' +
           '<div class="via-flash" aria-hidden="true"></div>';
-      }
-      if (!wrap.querySelector(".via-scrub")) {
-        wrap.insertAdjacentHTML(
-          "beforeend",
-          '<div class="via-level left"></div><div class="via-level right"></div>' +
-            '<div class="via-scrub"><div class="via-scrub-time"></div></div>'
-        );
       }
       flash = wrap.querySelector(".via-flash");
       if (flash && !flash.innerHTML) flash.innerHTML = playSvg();
@@ -2387,6 +2362,7 @@
       video.addEventListener("pause", function () {
         if (userPlayed) setUi(true);
       });
+      video.addEventListener("seeked", onSeeked);
     }
 
     function apply(side) {
@@ -2413,7 +2389,7 @@
 
     function onTap(event) {
       if (!isWatchPage()) return;
-      if (Date.now() < skipTap) return;
+      if (event.type === "touchend" && (touchMoved || Date.now() - touchAt > 450)) return;
       if (chrome(event.target) || !inPlayer(event.target)) return;
       if (event.type === "touchend" && event.touches && event.touches.length) return;
       rememberPoint(event);
@@ -2723,98 +2699,71 @@
       } catch (e2) {}
     }
 
-    /* 快进快退合并：连点只在停手后真正跳一次，避免连续 seek 让音轨和画面错位 */
-    function commitSeek() {
+    /* 连续点按累加目标，同一时刻只发一次 seek；等 seeked 后再补发最新目标，避免 seek 叠加卡住 */
+    function flushSeek() {
       var video = videoEl();
-      var wasPlaying = !isPaused();
-      var target;
-      seekCommitTimer = 0;
-      target = clampTime(seekBase + seekAcc, mediaDuration());
-      seekAcc = 0;
-      seekTo(target);
-      if (wasPlaying && video) {
-        var recover = function () {
-          video.removeEventListener("seeked", recover);
-          if (video.paused && !slide) {
-            var maybe = video.play();
-            if (maybe && maybe.catch) maybe.catch(function () {});
-          }
-        };
-        video.addEventListener("seeked", recover);
-        window.setTimeout(function () {
-          video.removeEventListener("seeked", recover);
-        }, 1500);
-      }
+      if (seekTarget === null) return;
+      seekIssued = seekTarget;
+      seekTo(seekTarget);
+      if (seekGuard) window.clearTimeout(seekGuard);
+      seekGuard = window.setTimeout(function () {
+        seekGuard = 0;
+        finishSeek(video);
+      }, 3000);
     }
 
-    function flushSeek() {
-      if (!seekCommitTimer) return;
-      window.clearTimeout(seekCommitTimer);
-      commitSeek();
+    function finishSeek(video) {
+      var wasPlaying = seekWasPlaying;
+      seekTarget = null;
+      seekIssued = null;
+      if (seekGuard) {
+        window.clearTimeout(seekGuard);
+        seekGuard = 0;
+      }
+      if (!video) return;
+      if (wasPlaying && video.paused) {
+        var maybe = video.play();
+        if (maybe && maybe.catch) maybe.catch(function () {});
+      }
+      if (wasPlaying) watchStall(video);
+    }
+
+    function onSeeked() {
+      var video = videoEl();
+      if (seekTarget === null) return;
+      if (seekTarget !== seekIssued) {
+        flushSeek();
+        return;
+      }
+      finishSeek(video);
+    }
+
+    /* seek 之后画面不动时，重新拉流并轻推一下 */
+    function watchStall(video) {
+      var t0 = video.currentTime;
+      if (seekWatch) window.clearTimeout(seekWatch);
+      seekWatch = window.setTimeout(function () {
+        var hls;
+        seekWatch = 0;
+        if (video.paused || video.seeking || video.ended) return;
+        if (Math.abs(video.currentTime - t0) > 0.05) return;
+        try {
+          hls = hlsOf();
+          if (hls && typeof hls.startLoad === "function") hls.startLoad(-1);
+        } catch (e) {}
+        try {
+          video.currentTime = t0 + 0.1;
+        } catch (e2) {}
+      }, 2500);
     }
 
     function queueSeek(delta) {
-      if (!seekCommitTimer) {
-        seekBase = mediaTime();
-        seekAcc = 0;
-      } else {
-        window.clearTimeout(seekCommitTimer);
-      }
-      seekAcc += delta;
-      seekCommitTimer = window.setTimeout(commitSeek, 220);
-    }
-
-    /* 拖动进度时限频 seek，松手再补一次精确位置 */
-    function scrubSeek(time, force) {
-      var wait;
-      scrubSeekTime = time;
-      wait = force ? 0 : Math.max(0, 320 - (Date.now() - scrubSeekAt));
-      if (wait <= 0) {
-        flushScrubSeek();
-        return;
-      }
-      if (!scrubSeekTimer) scrubSeekTimer = window.setTimeout(flushScrubSeek, wait);
-    }
-
-    function flushScrubSeek() {
-      var time = scrubSeekTime;
-      if (scrubSeekTimer) {
-        window.clearTimeout(scrubSeekTimer);
-        scrubSeekTimer = 0;
-      }
-      if (time === null) return;
-      scrubSeekTime = null;
-      scrubSeekAt = Date.now();
-      seekTo(time);
-    }
-
-    function resumeAfterSeek() {
       var video = videoEl();
-      var done = false;
-      function go() {
-        if (done) return;
-        done = true;
-        if (video) video.removeEventListener("seeked", go);
-        playNow();
-      }
-      if (!video || !video.seeking) {
-        go();
-        return;
-      }
-      video.addEventListener("seeked", go);
-      window.setTimeout(go, 800);
-    }
-
-    function formatClock(time) {
-      var total = Math.max(0, Math.floor(time || 0));
-      var h = Math.floor(total / 3600);
-      var m = Math.floor((total % 3600) / 60);
-      var sec = total % 60;
-      function pad(n) {
-        return (n < 10 ? "0" : "") + n;
-      }
-      if (h > 0) return h + ":" + pad(m) + ":" + pad(sec);
-      return pad(m) + ":" + pad(sec);
+      var base = seekTarget !== null ? seekTarget : mediaTime();
+      if (seekTarget === null) seekWasPlaying = !isPaused();
+      seekTarget = clampTime(base + delta, mediaDuration());
+      if (video && video.seeking && seekIssued !== null) return;
+      flushSeek();
     }
 
     function clearVeil() {
@@ -2822,586 +2771,29 @@
       if (veil && veil.parentNode) veil.parentNode.removeChild(veil);
     }
 
-    /*
-     * 亮度和音量只作用在当前视频上，不依赖任何外部服务：
-     * 亮度用视频的 filter: brightness()，最大 100%，也就是当前系统亮度；
-     * 音量用 video.volume，最大 100%，也就是当前系统音量。
-     */
-    function readBright() {
-      var raw;
-      var n;
-      try {
-        raw = window.localStorage.getItem(BRIGHT_KEY);
-      } catch (e) {
-        raw = null;
-      }
-      n = parseFloat(raw);
-      if (isFinite(n)) brightLevel = Math.max(BRIGHT_MIN, Math.min(1, n));
-    }
-
-    function applyBright() {
-      var video = videoEl();
-      if (!video || !video.style) return;
-      if (brightLevel >= 0.995) {
-        if (video.style.filter) video.style.removeProperty("filter");
-        return;
-      }
-      video.style.setProperty("filter", "brightness(" + brightLevel.toFixed(3) + ")", "important");
-    }
-
-    function setBright(level) {
-      brightLevel = Math.max(BRIGHT_MIN, Math.min(1, level));
-      applyBright();
-    }
-
-    function saveBright() {
-      try {
-        window.localStorage.setItem(BRIGHT_KEY, String(brightLevel));
-      } catch (e) {}
-    }
-
-    function brightPercent() {
-      return Math.round(((brightLevel - BRIGHT_MIN) / (1 - BRIGHT_MIN)) * 100);
-    }
-
-    function currentVolume() {
-      var video = videoEl();
-      if (!video) return 0;
-      return video.muted ? 0 : Math.max(0, Math.min(1, video.volume));
-    }
-
-    function setVolume(level) {
-      var video = videoEl();
-      level = Math.max(0, Math.min(1, level));
-      if (!video) return;
-      try {
-        video.volume = level;
-      } catch (e) {}
-      video.muted = level <= 0;
-    }
-
-    function volPercent() {
-      return Math.round(currentVolume() * 100);
-    }
-
-    function showLevel(side, label, pct) {
-      var wrap = ensureOverlay();
-      var node;
-      var other;
-      if (!wrap) return;
-      pinHud(wrap);
-      node = wrap.querySelector(".via-level." + side);
-      other = wrap.querySelector(".via-level." + (side === "left" ? "right" : "left"));
-      if (other) {
-        other.classList.remove("on");
-        other.textContent = "";
-      }
-      if (!node) return;
-      node.style.fontSize = titlePx() + "px";
-      node.textContent = "";
-      node.appendChild(document.createTextNode(label));
-      var num = document.createElement("b");
-      num.textContent = pct + "%";
-      node.appendChild(num);
-      node.classList.add("on");
-    }
-
-    function hideLevels() {
-      var wrap = document.getElementById("via-missav-hud");
-      var nodes;
-      var i;
-      if (!wrap) return;
-      nodes = wrap.querySelectorAll(".via-level");
-      for (i = 0; i < nodes.length; i++) nodes[i].classList.remove("on");
-      if (!wrap.querySelector(".via-side.on, .via-flash.on, .via-scrub.on")) hideHud();
-    }
-
-    function hideScrub() {
-      var wrap = document.getElementById("via-missav-hud");
-      var scrub = wrap && wrap.querySelector(".via-scrub");
-      if (scrub) scrub.classList.remove("on");
-      if (wrap && !wrap.querySelector(".via-side.on, .via-flash.on, .via-level.on")) hideHud();
-    }
-
-    function vttSeconds(text) {
-      var parts = String(text || "").trim().split(":");
-      var h = 0;
-      var m = 0;
-      var s = 0;
-      if (parts.length >= 3) {
-        h = parseInt(parts[0], 10) || 0;
-        m = parseInt(parts[1], 10) || 0;
-        s = parseFloat(parts[2]) || 0;
-      } else if (parts.length === 2) {
-        m = parseInt(parts[0], 10) || 0;
-        s = parseFloat(parts[1]) || 0;
-      } else {
-        s = parseFloat(parts[0]) || 0;
-      }
-      return h * 3600 + m * 60 + s;
-    }
-
-    function resolveUrl(base, rel) {
-      try {
-        return new URL(rel, base).href;
-      } catch (e) {
-        return rel;
-      }
-    }
-
-    function parseVtt(text, vttUrl) {
-      var lines = String(text || "").replace(/\r/g, "").split("\n");
-      var cues = [];
-      var i = 0;
-      var line;
-      var times;
-      var body;
-      var xywh;
-      var start;
-      var end;
-      var raw;
-      while (i < lines.length) {
-        line = lines[i].trim();
-        if (line.indexOf("-->") === -1) {
-          i += 1;
-          continue;
-        }
-        times = line.split("-->");
-        start = vttSeconds(times[0]);
-        end = vttSeconds((times[1] || "").split(/\s/)[0]);
-        i += 1;
-        body = "";
-        while (i < lines.length && lines[i].trim()) {
-          body += (body ? "\n" : "") + lines[i].trim();
-          i += 1;
-        }
-        raw = body.split(/\s/)[0] || "";
-        xywh = raw.match(/#xywh=(\d+),(\d+),(\d+),(\d+)/i);
-        cues.push({
-          start: start,
-          end: end > start ? end : start,
-          url: resolveUrl(vttUrl, raw.split("#")[0]),
-          xywh: xywh ? { x: +xywh[1], y: +xywh[2], w: +xywh[3], h: +xywh[4] } : null
-        });
-      }
-      return cues;
-    }
-
-    function rememberVtt(url) {
-      if (!url || !/\.vtt(\?|#|$)/i.test(String(url))) return;
-      window.__viaVtt = String(url);
-    }
-
-    function vttSources() {
-      var list = [];
-      var seen = {};
-      var player = window.player;
-      var src;
-      var media;
-      var match;
-      var base;
-      var parts;
-      var slug;
-      var i;
-      function add(url) {
-        if (!url || seen[url]) return;
-        seen[url] = 1;
-        list.push(url);
-      }
-      if (window.__viaVtt) add(window.__viaVtt);
-      src = player && player.config && player.config.previewThumbnails && player.config.previewThumbnails.src;
-      if (typeof src === "string") add(src);
-      else if (src && src.length) {
-        for (i = 0; i < src.length; i++) if (typeof src[i] === "string") add(src[i]);
-      }
-      media = window.__viaMediaUrl || "";
-      try {
-        if (typeof readMedia === "function") media = readMedia() || media;
-      } catch (e) {}
-      match = String(media).match(/^(https?:\/\/[^/?#]+\/[0-9a-f-]{36})/i);
-      if (match) {
-        base = match[1];
-        add(base + "/thumbnails.vtt");
-        add(base + "/thumbnail.vtt");
-        add(base + "/preview.vtt");
-        add(base + "/storyboard.vtt");
-        add(base + "/seek/thumbnails.vtt");
-        add(base + "/640x360/thumbnails.vtt");
-      }
-      parts = (location.pathname || "").split("/");
-      slug = parts[parts.length - 1] || "";
-      if (/^[a-z0-9]+(?:-[a-z0-9]+)+$/i.test(slug)) {
-        add("https://fourhoi.com/" + slug + "/preview.vtt");
-        add("https://fourhoi.com/" + slug + "/thumbnails.vtt");
-        add("https://fourhoi.com/" + slug + "/seek/thumbnails.vtt");
-      }
-      return list;
-    }
-
-    function loadThumbCues() {
-      var sources;
-      var key;
-      if (thumbCues || thumbLoading) return;
-      sources = vttSources();
-      if (!sources.length) return;
-      key = sources.join("|");
-      if (key === thumbKey) return;
-      thumbKey = key;
-      thumbLoading = true;
-      tryNext(0);
-      function tryNext(index) {
-        var xhr;
-        if (thumbCues || index >= sources.length) {
-          thumbLoading = false;
-          return;
-        }
-        xhr = new XMLHttpRequest();
-        xhr.open("GET", sources[index], true);
-        xhr.onload = function () {
-          var text = xhr.responseText || "";
-          if (xhr.status >= 200 && xhr.status < 300 && /WEBVTT/i.test(text) && text.indexOf("-->") !== -1) {
-            thumbCues = parseVtt(text, sources[index]);
-            thumbLoading = false;
-            window.__viaVtt = sources[index];
-            return;
-          }
-          tryNext(index + 1);
-        };
-        xhr.onerror = function () {
-          tryNext(index + 1);
-        };
-        try {
-          xhr.send();
-        } catch (e) {
-          tryNext(index + 1);
-        }
-      }
-    }
-
-    function adoptPlyrThumbs() {
-      var pt = window.player && window.player.previewThumbnails;
-      var raw;
-      var out = [];
-      var i;
-      var item;
-      var text;
-      var xywh;
-      var url;
-      if (!pt) return null;
-      raw = pt.thumbnails;
-      if (!raw || !raw.length) {
-        try {
-          if (!pt.loaded && typeof pt.load === "function") pt.load();
-        } catch (e) {}
-        return null;
-      }
-      for (i = 0; i < raw.length; i++) {
-        item = raw[i] || {};
-        text = item.text || (item.frames && item.frames[0] && item.frames[0].text) || item.url || "";
-        if (!text) continue;
-        xywh = String(text).match(/#xywh=(\d+),(\d+),(\d+),(\d+)/i);
-        url = String(text).split("#")[0].trim();
-        out.push({
-          start: item.start != null ? item.start : item.startTime || 0,
-          end: item.end != null ? item.end : item.endTime || 0,
-          url: url,
-          xywh: xywh ? { x: +xywh[1], y: +xywh[2], w: +xywh[3], h: +xywh[4] } : null
-        });
-      }
-      return out.length ? out : null;
-    }
-
-    function cueAt(time) {
-      var i;
-      var best = null;
-      if (!thumbCues || !thumbCues.length) thumbCues = adoptPlyrThumbs();
-      if (!thumbCues || !thumbCues.length) return null;
-      for (i = 0; i < thumbCues.length; i++) {
-        if (thumbCues[i].start <= time) best = thumbCues[i];
-        else break;
-      }
-      return best || thumbCues[0];
-    }
-
-    function paintThumb(pip, cue, viewW) {
-      function place(sheet) {
-        var scale;
-        if (!cue.xywh) {
-          pip.style.width = viewW + "px";
-          pip.style.height = Math.round((viewW * 9) / 16) + "px";
-          pip.style.backgroundImage = 'url("' + cue.url + '")';
-          pip.style.backgroundSize = "cover";
-          pip.style.backgroundPosition = "center";
-          return;
-        }
-        scale = viewW / (cue.xywh.w || 1);
-        pip.style.width = Math.round(viewW) + "px";
-        pip.style.height = Math.round(cue.xywh.h * scale) + "px";
-        pip.style.backgroundImage = 'url("' + cue.url + '")';
-        pip.style.backgroundRepeat = "no-repeat";
-        if (sheet && sheet.w) {
-          pip.style.backgroundSize = Math.round(sheet.w * scale) + "px " + Math.round(sheet.h * scale) + "px";
-        }
-        pip.style.backgroundPosition = Math.round(-cue.xywh.x * scale) + "px " + Math.round(-cue.xywh.y * scale) + "px";
-      }
-      if (!cue || !cue.url) {
-        pip.style.backgroundImage = "none";
-        pip.style.width = viewW + "px";
-        pip.style.height = Math.round((viewW * 9) / 16) + "px";
-        return;
-      }
-      if (!cue.xywh || thumbSheets[cue.url]) {
-        place(thumbSheets[cue.url]);
-        return;
-      }
-      place(null);
-      var img = new Image();
-      img.onload = function () {
-        thumbSheets[cue.url] = { w: img.naturalWidth, h: img.naturalHeight };
-        if (slide && slide.mode === "scrub") place(thumbSheets[cue.url]);
-      };
-      img.src = cue.url;
-    }
-
-    function showScrub(time) {
-      var wrap = ensureOverlay();
-      var scrub;
-      var label;
-      var rect;
-      var scale = 1;
-      var area;
-      if (!wrap) return;
-      pinHud(wrap);
-      scrub = wrap.querySelector(".via-scrub");
-      label = wrap.querySelector(".via-scrub-time");
-      if (!scrub || !label) return;
-      rect = boxRect();
-      if (fsNode() && inlineArea) {
-        area = (rect.width || 1) * (rect.height || 1);
-        scale = Math.sqrt(area / inlineArea);
-        if (scale < 1) scale = 1;
-        if (scale > 8) scale = 8;
-      }
-      label.style.fontSize = titlePx() * scale + "px";
-      label.textContent = formatClock(time) + scrubDeltaText(time);
-      scrub.classList.add("on");
-    }
-
-    function scrubDeltaText(time) {
-      var delta;
-      if (!slide || typeof slide.baseTime !== "number") return "";
-      delta = Math.round(time - slide.baseTime);
-      if (!delta) return "";
-      return "  (" + (delta > 0 ? "+" : "-") + Math.abs(delta) + "s)";
-    }
-
-    function pointOf(event) {
-      var t = (event.touches && event.touches[0]) || (event.changedTouches && event.changedTouches[0]);
-      if (t) return { x: t.clientX, y: t.clientY };
-      return { x: event.clientX, y: event.clientY };
-    }
-
-    function clearLong() {
-      if (longTimer) {
-        window.clearTimeout(longTimer);
-        longTimer = 0;
-      }
-    }
-
-    function enterScrub() {
-      longTimer = 0;
-      if (!slide || slide.mode) return;
-      flushSeek();
-      slide.mode = "scrub";
-      slide.wasPaused = isPaused();
-      slide.baseTime = mediaTime();
-      slide.time = slide.baseTime;
-      if (!slide.wasPaused) pauseNow();
-      if (pending) {
-        window.clearTimeout(pending);
-        pending = 0;
-      }
-      skipTap = Date.now() + 1200;
-      showScrub(slide.baseTime);
-    }
-
-    function updateSlide(dy) {
-      var rect = boxRect();
-      var ratio = -dy / Math.max(1, (rect.height || 1) * 0.85);
-      if (!slide) return;
-      if (slide.mode === "bright") {
-        setBright(slide.bright0 + ratio * (1 - BRIGHT_MIN));
-        showLevel("left", "亮度", brightPercent());
-        return;
-      }
-      if (slide.mode === "vol") {
-        setVolume(slide.vol0 + ratio);
-        showLevel("right", "音量", volPercent());
-      }
-    }
-
-    /* 整个画面宽度对应的可拖动时长：最多 5 分钟，短视频则是整段 */
-    function updateScrub(dx) {
-      var rect = boxRect();
-      var dur = mediaDuration();
-      var span = dur > 0 ? Math.min(dur, 300) : 300;
-      var time;
-      if (!slide) return;
-      time = clampTime(slide.baseTime + (dx / Math.max(1, rect.width || 1)) * span, dur);
-      slide.time = time;
-      scrubSeek(time, false);
-      showScrub(time);
-    }
-
-    function onGestureStart(event) {
-      var p;
-      if (!isWatchPage()) return;
-      if (!event.touches || event.touches.length !== 1) return;
-      if (chrome(event.target) || !inPlayer(event.target)) return;
-      p = pointOf(event);
-      slide = {
-        x: p.x,
-        y: p.y,
-        mode: "",
-        moved: false,
-        bright0: brightLevel,
-        vol0: currentVolume(),
-        baseTime: mediaTime(),
-        time: mediaTime()
-      };
-      clearLong();
-      longTimer = window.setTimeout(enterScrub, 500);
-      if (event.cancelable) event.preventDefault();
-    }
-
-    function onGestureMove(event) {
-      var p;
-      var dx;
-      var dy;
-      var rect;
-      if (!slide || !event.touches || event.touches.length !== 1) return;
-      p = pointOf(event);
-      dx = p.x - slide.x;
-      dy = p.y - slide.y;
-      if (Math.abs(dx) > 12 || Math.abs(dy) > 12) slide.moved = true;
-      if (slide.mode === "scrub") {
-        if (event.cancelable) event.preventDefault();
-        updateScrub(dx);
-        return;
-      }
-      if (slide.mode === "bright" || slide.mode === "vol") {
-        if (event.cancelable) event.preventDefault();
-        updateSlide(dy);
-        return;
-      }
-      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
-      clearLong();
-      if (Math.abs(dy) <= Math.abs(dx)) {
-        /* 横向拖动：不用长按，直接进入进度调整 */
-        enterScrub();
-        if (event.cancelable) event.preventDefault();
-        updateScrub(dx);
-        return;
-      }
-      if (pending) {
-        window.clearTimeout(pending);
-        pending = 0;
-      }
-      skipTap = Date.now() + 900;
-      rect = boxRect();
-      slide.mode = asCssPoint(slide.x, slide.y, rect).x - rect.left < (rect.width || 1) / 2 ? "bright" : "vol";
-      if (event.cancelable) event.preventDefault();
-      updateSlide(dy);
-    }
-
-    function onGestureEnd(event) {
-      var mode = slide && slide.mode;
-      var moved = slide && slide.moved;
-      var resume = slide && slide.wasPaused === false;
-      clearLong();
-      if (mode === "scrub" || mode === "bright" || mode === "vol" || moved) {
-        skipTap = Date.now() + 700;
-        if (pending) {
-          window.clearTimeout(pending);
-          pending = 0;
-        }
-        if (event.cancelable) event.preventDefault();
-        event.stopPropagation();
-      }
-      if (mode === "bright") saveBright();
-      if (mode === "scrub") {
-        hideScrub();
-        if (slide && typeof slide.time === "number") scrubSeek(slide.time, true);
-        if (resume) resumeAfterSeek();
-      } else if (mode === "bright" || mode === "vol") {
-        window.setTimeout(hideLevels, 450);
-      }
-      slide = null;
-    }
-
-    function hookNet() {
-      var origFetch;
-      var origOpen;
-      if (window.__viaMissavNetHook) return;
-      window.__viaMissavNetHook = 1;
-      if (typeof window.fetch === "function") {
-        origFetch = window.fetch;
-        window.fetch = function (input) {
-          try {
-            rememberVtt(typeof input === "string" ? input : (input && input.url) || "");
-          } catch (e) {}
-          return origFetch.apply(this, arguments);
-        };
-      }
-      if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
-        origOpen = XMLHttpRequest.prototype.open;
-        XMLHttpRequest.prototype.open = function (method, url) {
-          try {
-            rememberVtt(url);
-          } catch (e2) {}
-          return origOpen.apply(this, arguments);
-        };
-      }
-    }
-
-    function scanResources() {
-      var entries;
-      var i;
-      if (!window.performance || !performance.getEntriesByType) return;
-      try {
-        entries = performance.getEntriesByType("resource");
-      } catch (e) {
-        return;
-      }
-      for (i = entries.length - 1; i >= 0; i--) {
-        if (/\.vtt(\?|#|$)/i.test(entries[i].name || "")) {
-          rememberVtt(entries[i].name);
-          return;
-        }
-      }
-    }
-
     clearVeil();
-    readBright();
-    applyBright();
     injectStyle();
     removeLegacyLayer();
-    document.addEventListener("touchstart", onGestureStart, { capture: true, passive: false });
-    document.addEventListener("touchmove", onGestureMove, { capture: true, passive: false });
-    document.addEventListener("touchend", onGestureEnd, { capture: true, passive: false });
-    document.addEventListener("touchcancel", onGestureEnd, { capture: true, passive: false });
-    document.addEventListener(
-      "contextmenu",
-      function (event) {
-        if (!inPlayer(event.target) || chrome(event.target)) return;
-        event.preventDefault();
-      },
-      true
-    );
     document.addEventListener(
       "touchstart",
       function (event) {
+        var t = event.touches && event.touches[0];
         rememberPoint(event);
+        if (t && event.touches.length === 1) {
+          touchAt = Date.now();
+          touchX = t.clientX;
+          touchY = t.clientY;
+          touchMoved = false;
+        }
+      },
+      { capture: true, passive: true }
+    );
+    document.addEventListener(
+      "touchmove",
+      function (event) {
+        var t = event.touches && event.touches[0];
+        if (!t || touchMoved) return;
+        if (Math.abs(t.clientX - touchX) > 10 || Math.abs(t.clientY - touchY) > 10) touchMoved = true;
       },
       { capture: true, passive: true }
     );
@@ -3455,7 +2847,6 @@
         setUi(true);
       }
       clearVeil();
-      applyBright();
       var touchHost = videoHost();
       if (touchHost && touchHost.style) touchHost.style.touchAction = "none";
     }, 800);
