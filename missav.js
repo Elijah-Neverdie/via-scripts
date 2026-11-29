@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.12.0
-// @description  单击开关控制条，双击快进快退，左上角显示网速和视频真实分辨率，下载按钮左侧可上拉切换清晰度，“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷
+// @version      1.13.3
+// @description  完全使用网站自己的视频控件；“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷，并屏蔽悬浮广告；BTSOW 页面同步整合性冷淡排版、复制磁力与 Download To Nas
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
@@ -17,6 +17,8 @@
 // @match        *://*.missav.live/*
 // @match        *://thisav.com/*
 // @match        *://*.thisav.com/*
+// @match        *://btsow.live/*
+// @match        *://*.btsow.live/*
 // @run-at       document-start
 // @connect      10.10.10.10
 // @connect      10.144.0.1
@@ -34,6 +36,8 @@
   var STYLE_ID = "via-missav-extra-style";
   var AD_STYLE_ID = "via-missav-ad-style";
   var CTRL_ATTR = "data-via-missav-controls";
+  /* 视频控件总开关：false 时完全不改动网站的播放器，只保留 BTSOW、磁力下载和广告屏蔽 */
+  var PLAYER_CONTROLS_ENABLED = false;
   var MAX_TRIES = 40;
   var TRY_EVERY_MS = 400;
   var nativeOpen = window.open;
@@ -2859,6 +2863,8 @@
 
   function injectPageGestureHook() {
     var root = document.documentElement;
+    /* 视频控件整体停用，完全使用网站自己的播放器；这里不再注入任何手势、浮层和控制条改造 */
+    if (PLAYER_CONTROLS_ENABLED === false) return;
     if (!root) return;
     if (root.getAttribute("data-via-missav-gesture-live") === "22") return;
     try {
@@ -2993,6 +2999,8 @@
   }
 
   function hideLoopStrip() {
+    /* 保留网站播放器下方原有的「循环播放」一行 */
+    if (PLAYER_CONTROLS_ENABLED === false) return;
     var nodes = document.querySelectorAll("button, a, span, div, label, p");
     var i;
     var el;
@@ -4016,7 +4024,7 @@
     var row;
     var text;
     if (!a) return null;
-    if (compactText(a) !== "下载") return null;
+    if (!/^下[载載]$/.test(compactText(a))) return null;
     if (a.closest && a.closest("table, .plyr, #player")) return null;
     row = a.parentElement;
     if (!row) return null;
@@ -4138,7 +4146,12 @@
           onload: function (r) {
             resolve({ status: r.status, text: r.responseText || "" });
           },
-          onerror: function () {
+          onerror: function (r) {
+            /* Via 对 401 等非 2xx 也会回调 onerror，此时 NAS 其实已经连上：按响应处理，让上层判断账号错误 */
+            if (r && r.status) {
+              resolve({ status: r.status, text: r.responseText || "" });
+              return;
+            }
             reject(nasError("无法连接 NAS（" + host + "）", "net"));
           },
           ontimeout: function () {
@@ -4567,7 +4580,7 @@
         longPressed = false;
         return;
       }
-      nasClick(btn, magnet);
+      nasClick(btn, typeof magnet === "function" ? magnet() : magnet);
     });
     return btn;
   }
@@ -4865,6 +4878,8 @@
   }
 
   function keepLandscapeControls() {
+    /* 不再隐藏或搬动网站自带的快进快退控制条 */
+    if (PLAYER_CONTROLS_ENABLED === false) return;
     var bar = findControlBar();
     hookPlayerFullscreen();
     if (!bar) return;
@@ -4911,6 +4926,748 @@
     window.addEventListener("resize", keepLandscapeControls);
     document.addEventListener("fullscreenchange", keepLandscapeControls);
     document.addEventListener("webkitfullscreenchange", keepLandscapeControls);
+  }
+
+  /* ================= BTSOW 页面（整合自 bts_web_tool） =================
+   * 性冷淡排版 + 搜索结果“复制”磁力 + 详情页“Download To Nas”。
+   * NAS 按钮直接复用上面的 NAS 迅雷接口与设置面板，账号配置与 MissAV 页面共用。 */
+
+  var BTSOW_CSS = `
+html.btsow-cold {
+  background: #f3f2ee !important;
+  color-scheme: light;
+}
+html.btsow-cold body {
+  background: #f3f2ee !important;
+  color: #1c1b19 !important;
+  font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei UI", sans-serif !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.01em;
+}
+html.btsow-cold ::selection {
+  background: #1c1b19;
+  color: #f3f2ee;
+}
+
+html.btsow-cold .q-header,
+html.btsow-cold .q-header.bg-grey-9,
+html.btsow-cold .q-header.toolbar-bg,
+html.btsow-cold .q-header.glossy {
+  background: #f3f2ee !important;
+  color: #1c1b19 !important;
+  box-shadow: none !important;
+  border-bottom: 1px solid #1c1b19;
+}
+html.btsow-cold .q-header.glossy::before,
+html.btsow-cold .q-header.glossy::after,
+html.btsow-cold .q-layout__shadow {
+  display: none !important;
+  background: none !important;
+}
+html.btsow-cold .q-header .q-toolbar {
+  min-height: 58px !important;
+  color: #1c1b19 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+html.btsow-cold .q-header .text-white,
+html.btsow-cold .q-header .q-toolbar__title {
+  color: #1c1b19 !important;
+}
+html.btsow-cold .q-header img {
+  height: 16px !important;
+  width: auto !important;
+  filter: grayscale(1) contrast(1.15);
+  opacity: 0.8;
+}
+html.btsow-cold .q-toolbar__title {
+  font-family: "Palatino Linotype", "Songti SC", "STSong", "PMingLiU", serif !important;
+  font-size: 15px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.34em !important;
+  line-height: 1 !important;
+  min-width: 0 !important;
+  padding-left: 10px !important;
+}
+html.btsow-cold .material-icons,
+html.btsow-cold .q-icon {
+  font-family: "Material Icons" !important;
+  font-weight: normal !important;
+  font-style: normal !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+  line-height: 1 !important;
+}
+html.btsow-cold .q-header .q-toolbar.q-container,
+html.btsow-cold .q-page-container.q-container {
+  max-width: none !important;
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding-left: clamp(32px, 2.8vw, 56px) !important;
+  padding-right: clamp(32px, 2.8vw, 56px) !important;
+  box-sizing: border-box;
+}
+html.btsow-cold .q-header .q-toolbar > a {
+  flex: none;
+}
+html.btsow-cold .q-header .q-btn-toggle {
+  flex: none;
+  margin-left: 32px !important;
+}
+html.btsow-cold .q-page-container {
+  background: transparent !important;
+  padding-top: 58px !important;
+}
+
+html.btsow-cold .YL__toolbar-input-container {
+  align-items: center;
+  flex: 1 1 auto !important;
+  width: auto !important;
+  max-width: none !important;
+  border-bottom: 1px solid #1c1b19;
+  margin-right: 0 !important;
+  padding-right: 0 !important;
+  min-width: 0;
+}
+html.btsow-cold .YL__toolbar-input-container .q-field,
+html.btsow-cold .YL__toolbar-input-container .q-field__control,
+html.btsow-cold .YL__toolbar-input-container .bg-white {
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html.btsow-cold .YL__toolbar-input-container .q-field__control::before,
+html.btsow-cold .YL__toolbar-input-container .q-field__control::after {
+  border: none !important;
+}
+html.btsow-cold .YL__toolbar-input-container .q-field__native {
+  color: #1c1b19 !important;
+  font-size: 13px !important;
+  letter-spacing: 0.04em;
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+html.btsow-cold .YL__toolbar-input-container .q-field__native::placeholder {
+  color: #a39e94 !important;
+  letter-spacing: 0.12em;
+}
+html.btsow-cold .YL__toolbar-input-container .q-btn,
+html.btsow-cold .YL__toolbar-input-container .q-btn.bg-grey-3 {
+  background: transparent !important;
+  color: #1c1b19 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-width: 36px;
+}
+html.btsow-cold .YL__toolbar-input-container .q-icon {
+  color: #1c1b19 !important;
+  font-size: 18px !important;
+}
+
+html.btsow-cold .q-btn-toggle {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+html.btsow-cold .q-btn-toggle .q-btn {
+  background: transparent !important;
+  color: #8d897f !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-height: 58px;
+}
+html.btsow-cold .q-btn-toggle .q-btn .block {
+  color: inherit !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.16em;
+  font-size: 11px !important;
+  text-transform: uppercase;
+}
+html.btsow-cold .q-btn-toggle .q-btn .q-icon {
+  color: inherit !important;
+  font-size: 16px !important;
+}
+html.btsow-cold .q-btn-toggle .q-btn[aria-pressed="true"] {
+  color: #1c1b19 !important;
+  box-shadow: inset 0 -1px 0 #1c1b19 !important;
+}
+html.btsow-cold .q-focus-helper {
+  opacity: 0 !important;
+}
+html.btsow-cold .q-btn:focus-visible,
+html.btsow-cold a:focus-visible,
+html.btsow-cold input:focus-visible,
+html.btsow-cold textarea:focus-visible {
+  outline: 1px solid #1c1b19;
+  outline-offset: 2px;
+}
+
+html.btsow-cold iframe,
+html.btsow-cold .tags-recommendation-ad-grid,
+html.btsow-cold .upload-container > div:has(iframe),
+html.btsow-cold .row:has(iframe),
+html.btsow-cold .q-px-md:has(iframe),
+html.btsow-cold .q-pb-md:has(iframe) {
+  display: none !important;
+}
+
+html.btsow-cold .q-page-container > .tags-box,
+html.btsow-cold .detail .tags-box {
+  padding: 22px 8px 4px !important;
+  margin: 0 !important;
+  line-height: 2.15 !important;
+  font-size: 13px !important;
+  word-break: break-word;
+}
+html.btsow-cold .tags-box .ln {
+  display: none !important;
+}
+html.btsow-cold .tags-box a.tag,
+html.btsow-cold .tags-box a.tag.t1,
+html.btsow-cold .tags-box a.tag.t2,
+html.btsow-cold .tags-box a.tag.t3,
+html.btsow-cold .tags-box a.tag.t4,
+html.btsow-cold .tags-box a.tag.t5,
+html.btsow-cold .tags-box a.tag.t6,
+html.btsow-cold .tags-box a.tag.t7,
+html.btsow-cold .tags-box a.tag.t8,
+html.btsow-cold .tags-box a.tag.t9 {
+  display: inline !important;
+  background: transparent !important;
+  color: #6f6b63 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  font-weight: 400 !important;
+  font-size: 13px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-decoration: none !important;
+}
+html.btsow-cold .tags-box > a.tag + a.tag::before {
+  content: "·";
+  display: inline-block;
+  margin: 0 0.72em;
+  color: #c8c3b8 !important;
+  font-weight: 400;
+  pointer-events: none;
+}
+html.btsow-cold .tags-box a.tag:hover,
+html.btsow-cold .tags-box a.router-link-active {
+  color: #1c1b19 !important;
+}
+html.btsow-cold .tags-box a.router-link-active {
+  box-shadow: inset 0 -1px 0 #1c1b19;
+}
+
+html.btsow-cold .data-list {
+  padding-top: 8px;
+}
+html.btsow-cold .data-list .data-row {
+  align-items: baseline !important;
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid #e3e0d8 !important;
+  margin: 0 !important;
+  padding: 15px 0 !important;
+}
+html.btsow-cold .data-list:not(.detail) > .data-row,
+html.btsow-cold .data-list:not(.detail) .q-infinite-scroll > .data-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 6.5rem 8.75rem;
+  column-gap: 2.5rem;
+}
+html.btsow-cold .data-list:not(.detail) .data-row > div {
+  width: auto !important;
+  max-width: none !important;
+  flex: none !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+html.btsow-cold .detail.data-list > .data-row:has(.value) {
+  display: grid !important;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  column-gap: 1.75rem;
+}
+html.btsow-cold .detail.data-list > .data-row:not(:has(.value)) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 8.75rem;
+  column-gap: 2.5rem;
+}
+html.btsow-cold .detail.data-list > .data-row > div {
+  width: auto !important;
+  max-width: none !important;
+  flex: none !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+html.btsow-cold .data-list .data-row:hover {
+  background: rgba(28, 27, 25, 0.035) !important;
+}
+html.btsow-cold .data-list .thead,
+html.btsow-cold .data-list .thead:hover {
+  background: transparent !important;
+  border-bottom: 1px solid #1c1b19 !important;
+  padding-top: 18px !important;
+  padding-bottom: 8px !important;
+}
+html.btsow-cold .data-list .field {
+  margin: 0 !important;
+  color: #8d897f !important;
+  font-weight: 400 !important;
+  font-size: 10px !important;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+html.btsow-cold .data-list a,
+html.btsow-cold .data-list a:hover {
+  color: #1c1b19 !important;
+  text-decoration: none !important;
+}
+html.btsow-cold .data-list a.file,
+html.btsow-cold .data-list .file {
+  margin: 0 !important;
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+  font-weight: 400 !important;
+  word-break: break-word;
+}
+html.btsow-cold .data-list em {
+  color: inherit !important;
+  font-style: normal !important;
+  background-image: linear-gradient(#1c1b19, #1c1b19);
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: 0 1.08em;
+}
+html.btsow-cold .data-list .size,
+html.btsow-cold .data-list .date,
+html.btsow-cold .data-list .size-date {
+  color: #8d897f !important;
+  font-weight: 400 !important;
+  font-size: 12px !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+html.btsow-cold .cold-title {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 14px;
+  row-gap: 4px;
+}
+html.btsow-cold .cold-title > a.file {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html.btsow-cold .cold-title > .size-date {
+  flex: 1 0 100%;
+}
+html.btsow-cold .cold-copy {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  color: #8d897f;
+  cursor: pointer;
+  flex: none;
+  font: 400 11px/1 "Avenir Next", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  letter-spacing: 0.2em;
+  margin: 0;
+  padding: 0 0 2px;
+}
+html.btsow-cold .cold-copy:hover,
+html.btsow-cold .cold-copy[data-state="ok"] {
+  color: #1c1b19;
+  border-bottom-color: #1c1b19;
+}
+
+html.btsow-cold main.q-page {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 8px 0 64px !important;
+}
+html.btsow-cold main.q-page:not(.flex-center) {
+  min-height: 0 !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+}
+html.btsow-cold main.q-page.flex-center {
+  min-height: calc(100vh - 58px) !important;
+}
+html.btsow-cold .force-break {
+  font-family: "Palatino Linotype", "Songti SC", "STSong", "PMingLiU", serif !important;
+  font-weight: 400 !important;
+  font-size: 14px !important;
+  line-height: 1.45 !important;
+  letter-spacing: 0 !important;
+  color: #1c1b19 !important;
+  text-align: left !important;
+  margin: 20px 0 10px !important;
+  padding: 0 !important;
+}
+html.btsow-cold textarea.magnet-link,
+html.btsow-cold textarea.detail-link {
+  display: block;
+  width: 100% !important;
+  margin: 0;
+  background: transparent !important;
+  color: #3f3d38 !important;
+  border: 1px solid #d5d1c8 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  font-family: "Cascadia Mono", "Sarasa Mono SC", Consolas, "Source Code Pro", ui-monospace, monospace !important;
+  font-size: 12px !important;
+  line-height: 1.55 !important;
+  letter-spacing: 0.01em;
+  padding: 14px 16px !important;
+  resize: vertical;
+}
+html.btsow-cold textarea.magnet-link {
+  height: auto !important;
+  min-height: 4.6em;
+}
+html.btsow-cold textarea.detail-link {
+  height: auto !important;
+  min-height: 3em;
+}
+html.btsow-cold .detail .data-row {
+  padding-top: 12px !important;
+  padding-bottom: 12px !important;
+}
+html.btsow-cold .detail .hash {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace !important;
+  font-size: 12px !important;
+  letter-spacing: 0.04em;
+  color: #1c1b19 !important;
+}
+html.btsow-cold .detail .value {
+  color: #1c1b19 !important;
+  font-size: 14px;
+}
+html.btsow-cold .glyphicon {
+  color: #8d897f !important;
+}
+
+html.btsow-cold .upload-container {
+  align-items: stretch !important;
+  border: none !important;
+  gap: 0 !important;
+  width: min(460px, calc(100vw - 48px)) !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+html.btsow-cold .b2m,
+html.btsow-cold .m2b {
+  display: none !important;
+}
+html.btsow-cold .upload-btn,
+html.btsow-cold .upload-btn.bg-light-green-7 {
+  background: transparent !important;
+  color: #1c1b19 !important;
+  border: 1px solid #1c1b19 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-height: 46px !important;
+  height: 46px;
+  padding: 0 24px !important;
+  width: 100%;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.18em !important;
+  text-transform: uppercase !important;
+}
+html.btsow-cold .upload-btn .block,
+html.btsow-cold .upload-btn .q-btn__content {
+  color: inherit !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.18em;
+}
+html.btsow-cold .upload-btn:hover,
+html.btsow-cold .upload-btn:hover .block,
+html.btsow-cold .upload-btn:hover .q-btn__content {
+  background: #1c1b19 !important;
+  color: #f3f2ee !important;
+}
+
+html.btsow-cold main.q-page .q-gutter-sm {
+  margin-top: 8px !important;
+  justify-content: flex-start !important;
+}
+html.btsow-cold main.q-page .q-btn.bg-primary,
+html.btsow-cold main.q-page .q-btn.bg-secondary,
+html.btsow-cold main.q-page a.q-btn.bg-red,
+html.btsow-cold main.q-page .q-btn.bg-primary .q-btn__content,
+html.btsow-cold main.q-page .q-btn.bg-secondary .q-btn__content,
+html.btsow-cold main.q-page a.q-btn.bg-red .q-btn__content,
+html.btsow-cold main.q-page .q-btn .block,
+html.btsow-cold main.q-page .q-btn .q-icon {
+  background: transparent !important;
+  color: #1c1b19 !important;
+  box-shadow: none !important;
+}
+html.btsow-cold main.q-page .q-btn.bg-primary,
+html.btsow-cold main.q-page .q-btn.bg-secondary,
+html.btsow-cold main.q-page a.q-btn.bg-red {
+  border: 1px solid #1c1b19 !important;
+  border-radius: 0 !important;
+  min-height: 36px;
+  padding: 0 16px !important;
+}
+html.btsow-cold main.q-page .q-btn .block {
+  font-size: 11px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+html.btsow-cold main.q-page .q-btn--push::before,
+html.btsow-cold main.q-page .q-btn--push::after {
+  display: none !important;
+}
+html.btsow-cold main.q-page .q-btn.bg-primary:hover,
+html.btsow-cold main.q-page .q-btn.bg-secondary:hover,
+html.btsow-cold main.q-page a.q-btn.bg-red:hover {
+  background: #1c1b19 !important;
+}
+html.btsow-cold main.q-page .q-btn.bg-primary:hover .q-btn__content,
+html.btsow-cold main.q-page .q-btn.bg-secondary:hover .q-btn__content,
+html.btsow-cold main.q-page a.q-btn.bg-red:hover .q-btn__content,
+html.btsow-cold main.q-page .q-btn.bg-primary:hover .block,
+html.btsow-cold main.q-page .q-btn.bg-secondary:hover .block,
+html.btsow-cold main.q-page a.q-btn.bg-red:hover .block,
+html.btsow-cold main.q-page .q-btn.bg-primary:hover .q-icon,
+html.btsow-cold main.q-page .q-btn.bg-secondary:hover .q-icon,
+html.btsow-cold main.q-page a.q-btn.bg-red:hover .q-icon {
+  color: #f3f2ee !important;
+}
+
+html.btsow-cold .alert,
+html.btsow-cold .alert-danger {
+  background: transparent !important;
+  color: #1c1b19 !important;
+  border: 1px solid #1c1b19 !important;
+  border-radius: 0 !important;
+  font-weight: 400 !important;
+}
+html.btsow-cold .q-spinner,
+html.btsow-cold .text-primary {
+  color: #1c1b19 !important;
+}
+html.btsow-cold .q-loading-bar {
+  background: #1c1b19 !important;
+}
+html.btsow-cold .q-notification {
+  background: #1c1b19 !important;
+  color: #f3f2ee !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 720px) {
+  html.btsow-cold .q-header .q-toolbar.q-container,
+  html.btsow-cold .q-page-container.q-container {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  html.btsow-cold .q-toolbar__title {
+    letter-spacing: 0.22em !important;
+    font-size: 14px !important;
+  }
+  html.btsow-cold .q-btn-toggle .q-btn .block {
+    display: none !important;
+  }
+  html.btsow-cold .data-list:not(.detail) > .data-row,
+  html.btsow-cold .data-list:not(.detail) .q-infinite-scroll > .data-row,
+  html.btsow-cold .detail.data-list > .data-row:has(.value),
+  html.btsow-cold .detail.data-list > .data-row:not(:has(.value)) {
+    display: flex !important;
+    grid-template-columns: none;
+    column-gap: 0;
+  }
+  html.btsow-cold .upload-container {
+    min-width: 0;
+    padding: 40px 20px !important;
+  }
+  html.btsow-cold .force-break {
+    font-size: 14px !important;
+  }
+}
+
+/* Via 内置：NAS 按钮沿用性冷淡配色 */
+html.btsow-cold .via-nasxl-btn {
+  color: #1c1b19;
+  border-color: #1c1b19;
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+html.btsow-cold .via-nasxl-btn:active:not(:disabled) {
+  background: #1c1b19;
+  color: #f3f2ee;
+}
+`;
+
+  function isBtsowHost(host) {
+    return /(^|\.)btsow\.live$/i.test(host || "");
+  }
+
+  function btsowInjectStyle() {
+    var root = document.documentElement;
+    var style;
+    if (!root) return false;
+    root.classList.add("btsow-cold");
+    if (!document.getElementById("btsow-cold-style")) {
+      style = document.createElement("style");
+      style.id = "btsow-cold-style";
+      style.textContent = BTSOW_CSS;
+      (document.head || root).appendChild(style);
+    }
+    return true;
+  }
+
+  /* 电脑版：a.file 是标题链接；手机版：整行是 a.mobile-row-link，标题在其中的 span.file */
+  function btsowTitle(link) {
+    return link.querySelector(".file") || link;
+  }
+
+  function btsowMagnet(link) {
+    var href = link.getAttribute("href") || "";
+    var match = href.match(/\/magnet\/detail\/([A-Fa-f0-9]{32,40})/);
+    var name;
+    if (!match) return "";
+    name = (btsowTitle(link).textContent || "")
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return "magnet:?xt=urn:btih:" + match[1] + (name ? "&dn=" + encodeURIComponent(name) : "");
+  }
+
+  function btsowCopy(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      try {
+        if (document.execCommand("copy")) resolve();
+        else reject(new Error("copy"));
+      } catch (error) {
+        reject(error);
+      } finally {
+        if (area.parentNode) area.parentNode.removeChild(area);
+      }
+    });
+  }
+
+  /* 详情页：在“Open with BT Client”右侧挂载 NAS 下载按钮 */
+  function btsowNasButton(scope) {
+    var bt;
+    if ((location.pathname || "").indexOf("/magnet/detail/") !== 0) return;
+    bt = (scope || document).querySelector("main.q-page .q-gutter-sm a.q-btn.bg-red");
+    if (!bt || !bt.parentElement || bt.parentElement.querySelector(".via-nasxl-btn")) return;
+    ensureStyles();
+    bt.insertAdjacentElement(
+      "afterend",
+      nasButton(function () {
+        var box = document.querySelector("textarea.magnet-link");
+        return box ? box.value : "";
+      })
+    );
+  }
+
+  function btsowDecorate(scope) {
+    var root = scope || document;
+    btsowNasButton(root);
+    Array.prototype.forEach.call(root.querySelectorAll('a[href*="/magnet/detail/"]'), function (link) {
+      var title = btsowTitle(link);
+      var holder;
+      var button;
+      if (!link.closest(".data-row")) return;
+      if (link.querySelector(".cold-copy") || (title.parentElement && title.parentElement.querySelector(".cold-copy"))) return;
+      holder = title.parentElement;
+      if (holder) holder.classList.add("cold-title");
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "cold-copy";
+      button.textContent = "复制";
+      button.setAttribute("aria-label", "复制磁力链接");
+      button.addEventListener("click", function (event) {
+        var magnet = btsowMagnet(link);
+        event.preventDefault();
+        event.stopPropagation();
+        if (!magnet) return;
+        btsowCopy(magnet)
+          .then(function () {
+            button.setAttribute("data-state", "ok");
+            button.textContent = "已复制";
+            window.setTimeout(function () {
+              button.setAttribute("data-state", "");
+              button.textContent = "复制";
+            }, 1400);
+          })
+          .catch(function () {
+            button.textContent = "失败";
+            window.setTimeout(function () {
+              button.textContent = "复制";
+            }, 1400);
+          });
+      });
+      title.insertAdjacentElement("afterend", button);
+    });
+  }
+
+  function startBtsow() {
+    var scheduled = false;
+    var waiter;
+    if (window.top !== window) return;
+    if (window.__btsowCold) return;
+    window.__btsowCold = true;
+
+    function schedule() {
+      if (scheduled) return;
+      scheduled = true;
+      /* 不用 requestAnimationFrame：Via 里后台或刚切换的页面 rAF 可能迟迟不触发，导致按钮不出现 */
+      window.setTimeout(function () {
+        scheduled = false;
+        btsowDecorate(document);
+      }, 60);
+    }
+
+    function boot() {
+      if (!btsowInjectStyle()) return;
+      btsowDecorate(document);
+      new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    if (!btsowInjectStyle()) {
+      waiter = new MutationObserver(function () {
+        if (btsowInjectStyle()) {
+          waiter.disconnect();
+          boot();
+        }
+      });
+      waiter.observe(document, { childList: true, subtree: true });
+    } else if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", boot, { once: true });
+    } else {
+      boot();
+    }
+  }
+
+  if (isBtsowHost(location.hostname)) {
+    startBtsow();
+    return;
   }
 
   installOpenHook();
