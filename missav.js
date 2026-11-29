@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.14.1
+// @version      1.14.2
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（全屏可用）；“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷，并屏蔽悬浮广告；BTSOW 页面同步整合性冷淡排版、复制磁力与 Download To Nas
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -4107,6 +4107,76 @@
     );
   }
 
+  /* 有些影片的网页本身没有“下载”按钮，但「磁力下载」里有可用链接：这时在“分享”左边补一个同样式的“下载”按钮 */
+  var MAGNET_BTN_ID = "via-missav-magnet-btn";
+
+  function downloadIcon() {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("d", "M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3M12 4v11m0 0l-4-4m4 4l4-4");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function createMagnetButton(shareBtn, label) {
+    var btn = document.createElement("button");
+    var icon = downloadIcon();
+    var shareSvg = shareBtn.querySelector("svg");
+    var shareSpan = shareBtn.querySelector("span");
+    var text = document.createElement("span");
+    btn.type = "button";
+    btn.id = MAGNET_BTN_ID;
+    btn.setAttribute(BTN_ATTR, "1");
+    btn.className = shareBtn.className || "";
+    btn.setAttribute("aria-label", label);
+    if (shareSvg && shareSvg.getAttribute("class")) icon.setAttribute("class", shareSvg.getAttribute("class"));
+    btn.appendChild(icon);
+    if (shareSpan && shareSpan.className) text.className = shareSpan.className;
+    text.textContent = label;
+    btn.appendChild(text);
+    if (!parentGap(shareBtn)) btn.style.marginRight = "8px";
+    btn.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      openMagnets();
+    });
+    return btn;
+  }
+
+  function ensureMagnetButton() {
+    var own = document.getElementById(MAGNET_BTN_ID);
+    var shareBtn;
+    var row;
+    var rowText;
+    /* 网页自带的“下载”已经接管，就不再重复补按钮 */
+    if (document.querySelector('a[data-via-missav-magnet="1"]')) {
+      if (own && own.parentNode) own.parentNode.removeChild(own);
+      return;
+    }
+    if (!isWatchPath()) return;
+    shareBtn = findShareButton();
+    if (!shareBtn || !shareBtn.parentElement) return;
+    row = shareBtn.parentElement;
+    rowText = compactText(row);
+    if (rowText.indexOf("收藏") === -1 || !/片单|片單/.test(rowText)) return;
+    if (own && own.parentElement === row) {
+      /* 磁力链接已不在页面里（切换了影片）就收起按钮 */
+      if (!document.querySelector('a[href^="magnet:"]')) row.removeChild(own);
+      return;
+    }
+    if (own && own.parentNode) own.parentNode.removeChild(own);
+    if (!document.querySelector('a[href^="magnet:"]')) return;
+    ensureStyles();
+    shareBtn.insertAdjacentElement("beforebegin", createMagnetButton(shareBtn, /片單/.test(rowText) ? "下載" : "下载"));
+  }
+
   /* ---- NAS 迅雷：直接调用迅雷网页用的接口提交任务（规则同 bts_web_tool） ---- */
 
   var NAS_PORT = 2345;
@@ -4936,6 +5006,7 @@
     injectAdCss();
     insertCopyButton();
     armMagnetDownload();
+    ensureMagnetButton();
     restoreMistakenContent();
     hideKnownAds();
     disablePopHandlers();
@@ -4948,6 +5019,7 @@
       tries += 1;
       insertCopyButton();
       armMagnetDownload();
+      ensureMagnetButton();
       hideKnownAds();
       disablePopHandlers();
       keepLandscapeControls();
@@ -4961,6 +5033,7 @@
       last = now;
       insertCopyButton();
       armMagnetDownload();
+      ensureMagnetButton();
       hideKnownAds();
       disablePopHandlers();
       keepLandscapeControls();
