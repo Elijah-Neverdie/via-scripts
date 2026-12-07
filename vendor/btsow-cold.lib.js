@@ -1,5 +1,5 @@
 /*
- * BTSOW 性冷淡排版、复制磁力、搜索结果 / 详情页 NAS 按钮（可复用库，不是油猴脚本）
+ * BTSOW 性冷淡排版、搜索结果 / 详情页 NAS 按钮（可复用库，不是油猴脚本）
  *
  * Violentmonkey / Tampermonkey / Via 共用。不要 @require bts_web_tool.user.js。
  *
@@ -21,9 +21,10 @@
  *   // @grant    GM_setValue
  *   // 再加上 nas-xunlei-button.lib.js 头部列出的 NAS 授权。
  *
- * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准（当前是 btsow.lat 与 btsow.com）。
- * 内置兜底还有 btsow.live。可用搜索站必须自己返回 BTSOW 应用（页面里有 bts.min.js），
- * 跳到 tellme.pw 的只是防走失页，不能拿来打开 /search/番号。
+ * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准。2026-12-07 这一页是
+ * btsow.lat 与 btsow.com。内置候选还有 btsow.live，这样探测不必等防走失页。
+ * 可用搜索站必须自己返回 BTSOW 应用（页面里有 bts.min.js），最终主机也不能是
+ * tellme.pw。防走失页上没列出的第三方镜像不会被当成官方域名。
  *
  *   startBtsow()
  *   BtsowCold.start({ mountNas: fn, mountRowNas: fn })
@@ -35,15 +36,17 @@
  *   BtsowCold.magnetFromAnchor(anchor) -> magnet
  *   resolveAvailableBtsowOrigin(options)
  *
- * resolveAvailableBtsowOrigin：
- *   1. 缓存还在有效期内就直接返回（GM 键 btsow_origin，否则 localStorage via-missav-btsow_origin）。
- *   2. 否则请求 tellme.pw/btsow，并探测官方列表 + 内置兜底。
- *   3. 选中当前真的在提供搜索页的源站（跟随跳转时用 finalUrl；别名站会得到跳转后的源站）。
- *   4. 写回缓存，默认 12 小时。
- *   5. 调用方发现这个源站失效时再传 { failedOrigin: origin }，会丢掉缓存并重新探测。
+ * resolveAvailableBtsowOrigin / searchUrl：
+ *   1. 已有成功过的源站就直接用（GM 键 btsow_origin，否则 localStorage via-missav-btsow_origin）。
+ *      不按时间过期，直到调用方确认它失效。
+ *   2. 否则立刻并行探测内置候选，以及缓存里的官方主机。不等 tellme.pw。
+ *   3. 同时刷新 https://tellme.pw/btsow 。列表里多出来的官方主机会加入同一次竞速，
+ *      但不能挡住已经成功的探测。
+ *   4. 第一个确认能打开搜索应用的源站胜出，其余探测会中止。搜索地址是 https://{origin}/search/{code}。
+ *   5. 把胜出的源站写回缓存。以后失败时传 { failedOrigin: origin }，丢掉缓存并重新并行探测。
  *
- * 搜索结果里，Download To Nas 在条目标题左侧，点击直接提交该行磁力，不进入详情页。
- * mountRowNas(title, getMagnet) 可替换这一按钮；返回 false 表示稍后再试。
+ * 搜索结果标题左侧是一个只有图标的 Download To Nas。点击直接提交该行磁力，不进入详情页。
+ * 搜索结果上没有复制按钮。mountRowNas(title, getMagnet) 可替换这一按钮；返回 false 表示稍后再试。
  * mountNas(anchor) 挂详情页「Open with BT Client」右侧的按钮，约定相同。
  * 不传则在 NasXunleiButton 已加载时使用默认按钮。传 false 关闭对应按钮。
  */
@@ -52,14 +55,15 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.1.0';
+  var VERSION = '2.2.0';
   var PORTAL_URL = 'https://tellme.pw/btsow';
+  // 写死的官方候选。tellme.pw/btsow 在 2026-12-07 列出 btsow.lat 与 btsow.com；
+  // btsow.live 仍是站点入口，探测和它一起立刻开始，不必先等防走失页。
   var FALLBACK_HOSTS = ['btsow.lat', 'btsow.com', 'btsow.live'];
   var ORIGIN_KEY = 'btsow_origin';
   var HOSTS_KEY = 'btsow_official_hosts';
   var ORIGIN_LS = 'via-missav-btsow_origin';
   var HOSTS_LS = 'via-missav-btsow_official_hosts';
-  var ORIGIN_TTL = 12 * 60 * 60 * 1000;
   var HOSTS_TTL = 10 * 60 * 1000;
   var PROBE_PATH = '/search/btsow';
   var bootOptions = {};
@@ -390,7 +394,7 @@
 "html.btsow-cold .cold-title {",
 "  display: flex !important;",
 "  flex-wrap: wrap;",
-"  align-items: baseline;",
+"  align-items: center;",
 "  column-gap: 14px;",
 "  row-gap: 4px;",
 "}",
@@ -401,25 +405,6 @@
 "html.btsow-cold .cold-title > .size-date {",
 "  flex: 1 0 100%;",
 "}",
-"html.btsow-cold .cold-copy {",
-"  appearance: none;",
-"  background: transparent;",
-"  border: none;",
-"  border-bottom: 1px solid transparent;",
-"  color: #8d897f;",
-"  cursor: pointer;",
-"  flex: none;",
-"  font: 400 11px/1 \"Avenir Next\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;",
-"  letter-spacing: 0.2em;",
-"  margin: 0;",
-"  padding: 0 0 2px;",
-"}",
-"html.btsow-cold .cold-copy:hover,",
-"html.btsow-cold .cold-copy[data-state=\"ok\"] {",
-"  color: #1c1b19;",
-"  border-bottom-color: #1c1b19;",
-"}",
-"",
 "html.btsow-cold main.q-page {",
 "  max-width: none;",
 "  width: 100%;",
@@ -632,11 +617,16 @@
 "    font-size: 14px !important;",
 "  }",
 "}",
-"html.btsow-cold .cold-title > .nasxl-btn--row {",
+"html.btsow-cold .cold-title > .nasxl-btn--row,",
+"html.btsow-cold .cold-title > .nasxl-btn--icon {",
+"  align-self: center;",
 "  flex: none;",
-"  margin: 0 10px 0 0;",
-"  white-space: nowrap;",
-"  vertical-align: baseline;",
+"  height: 22px;",
+"  margin: 0 8px 0 0;",
+"  min-height: 22px;",
+"  padding: 0;",
+"  vertical-align: middle;",
+"  width: 22px;",
 "}",
 "html.btsow-cold .cold-title > a[href*=\"/magnet/detail/\"] {",
 "  flex: 1 1 auto;",
@@ -718,9 +708,11 @@
 
   function readOrigin() {
     var data = readStore(ORIGIN_KEY, ORIGIN_LS);
-    if (!data || !data.origin || !data.at) return '';
-    if (Date.now() - Number(data.at) > ORIGIN_TTL) return '';
-    return String(data.origin);
+    var origin;
+    if (!data || !data.origin) return '';
+    origin = String(data.origin);
+    if (isPortalHost(normalizeHost(origin))) return '';
+    return origin;
   }
 
   function writeOrigin(origin) {
@@ -774,15 +766,43 @@
     return '';
   }
 
-  function httpGet(url, timeout) {
+  function probeToken() {
+    return {
+      aborted: false,
+      handle: null,
+      abort: function () {
+        var handle = this.handle;
+        this.aborted = true;
+        this.handle = null;
+        if (handle && typeof handle.abort === 'function') {
+          try { handle.abort(); } catch (e) { /* 引擎不支持中止时，后续响应会被丢掉 */ }
+        }
+      }
+    };
+  }
+
+  function httpGet(url, timeout, token) {
     return new Promise(function (resolve, reject) {
       var gm = gmRequest();
+      var handle = null;
+      var settled = false;
+      function finish(err, value) {
+        if (settled) return;
+        settled = true;
+        if (token && token.handle === handle) token.handle = null;
+        if (err) reject(err);
+        else resolve(value);
+      }
+      if (token && token.aborted) {
+        reject(nasError('已取消探测'));
+        return;
+      }
       if (!gm) {
         reject(nasError('当前脚本环境没有 GM_xmlhttpRequest，无法探测 BTSOW 域名'));
         return;
       }
       try {
-        gm({
+        handle = gm({
           method: 'GET',
           url: url,
           timeout: timeout || 8000,
@@ -790,7 +810,11 @@
           redirect: 'manual',
           headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
           onload: function (r) {
-            resolve({
+            if (token && token.aborted) {
+              finish(nasError('已取消探测'));
+              return;
+            }
+            finish(null, {
               status: r && r.status,
               text: responseTextOf(r),
               headers: (r && r.responseHeaders) || '',
@@ -798,8 +822,12 @@
             });
           },
           onerror: function (r) {
+            if (token && token.aborted) {
+              finish(nasError('已取消探测'));
+              return;
+            }
             if (r && r.status) {
-              resolve({
+              finish(null, {
                 status: r.status,
                 text: responseTextOf(r),
                 headers: r.responseHeaders || '',
@@ -807,12 +835,21 @@
               });
               return;
             }
-            reject(nasError('无法连接 ' + url));
+            finish(nasError('无法连接 ' + url));
           },
-          ontimeout: function () { reject(nasError('连接超时 ' + url)); }
-        });
+          ontimeout: function () {
+            if (token && token.aborted) finish(nasError('已取消探测'));
+            else finish(nasError('连接超时 ' + url));
+          }
+        }) || null;
+        if (token) {
+          token.handle = handle;
+          if (token.aborted && handle && typeof handle.abort === 'function') {
+            try { handle.abort(); } catch (e2) { /* 请求已经结束 */ }
+          }
+        }
       } catch (e) {
-        reject(nasError(String((e && e.message) || e)));
+        finish(nasError(String((e && e.message) || e)));
       }
     });
   }
@@ -880,14 +917,15 @@
     return text.indexOf('tm-links') !== -1 || text.indexOf('tm-page') !== -1;
   }
 
-  function probeHost(host, hops) {
+  function probeHost(host, hops, token) {
     var requestUrl = 'https://' + host + PROBE_PATH;
-    if (hops > 5 || !host || isPortalHost(host)) return Promise.resolve('');
-    return httpGet(requestUrl, 8000).then(function (r) {
+    if ((token && token.aborted) || hops > 5 || !host || isPortalHost(host)) return Promise.resolve('');
+    return httpGet(requestUrl, 8000, token).then(function (r) {
       var status = Number(r.status) || 0;
       var finalHost = normalizeHost(r.finalUrl);
       var location = headerValue(r.headers, 'location');
       var nextHost;
+      if (token && token.aborted) return '';
       if (finalHost && finalHost !== host) {
         if (isPortalHost(finalHost) || looksLikePortal(r.text)) return '';
         if (looksLikeSearchApp(r.text)) return 'https://' + finalHost;
@@ -896,7 +934,7 @@
       if (status >= 300 && status < 400 && location) {
         nextHost = normalizeHost(resolveRedirect(requestUrl, location));
         if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
-        return probeHost(nextHost, hops + 1);
+        return probeHost(nextHost, hops + 1, token);
       }
       if (status >= 200 && status < 300 && looksLikeSearchApp(r.text) && !looksLikePortal(r.text)) {
         return 'https://' + host;
@@ -908,28 +946,72 @@
   }
 
   function candidateHosts(official) {
-    return dedupeHosts((official || []).concat(FALLBACK_HOSTS));
+    return dedupeHosts(FALLBACK_HOSTS.concat(official || []));
   }
 
-  function probeList(hosts) {
-    var index = 0;
-    function next() {
-      if (index >= hosts.length) return Promise.resolve('');
-      var host = hosts[index];
-      index += 1;
-      return probeHost(host, 0).then(function (origin) {
-        return origin || next();
+  function createProbeRace() {
+    var race = {
+      settled: false,
+      portalSettled: false,
+      pending: 0,
+      seen: {},
+      tokens: [],
+      resolve: null,
+      promise: null
+    };
+    race.promise = new Promise(function (resolve) { race.resolve = resolve; });
+    race.finish = function (origin, keep) {
+      var i;
+      if (race.settled) return;
+      race.settled = true;
+      for (i = 0; i < race.tokens.length; i++) {
+        if (race.tokens[i] !== keep) race.tokens[i].abort();
+      }
+      race.resolve(origin || '');
+    };
+    race.maybeEmpty = function () {
+      if (race.settled) return;
+      if (race.pending === 0 && race.portalSettled) race.finish('');
+    };
+    race.portalDone = function () {
+      race.portalSettled = true;
+      race.maybeEmpty();
+    };
+    race.start = function (host) {
+      var token;
+      host = normalizeHost(host);
+      if (!host || isPortalHost(host) || race.seen[host] || race.settled) return;
+      race.seen[host] = true;
+      race.pending += 1;
+      token = probeToken();
+      race.tokens.push(token);
+      probeHost(host, 0, token).then(function (origin) {
+        if (race.settled) return;
+        if (origin) {
+          race.finish(origin, token);
+          return;
+        }
+        race.pending -= 1;
+        race.maybeEmpty();
       });
-    }
-    return next();
+    };
+    return race;
   }
 
   function discoverOrigin() {
-    return refreshOfficialHosts().then(function (hosts) {
-      return probeList(candidateHosts(hosts));
+    var race = createProbeRace();
+    var seeded = candidateHosts(officialHosts());
+    var i;
+    for (i = 0; i < seeded.length; i++) race.start(seeded[i]);
+    refreshOfficialHosts().then(function (hosts) {
+      var list = hosts || [];
+      var j;
+      for (j = 0; j < list.length; j++) race.start(list[j]);
+      race.portalDone();
     }, function () {
-      return probeList(FALLBACK_HOSTS.slice());
+      race.portalDone();
     });
+    return race.promise;
   }
 
   function invalidateOrigin(origin) {
@@ -952,7 +1034,7 @@
         refreshOfficialHosts();
         return Promise.resolve(cached);
       }
-      if (resolveFlight) return resolveFlight;
+      if (resolveFlight && !options.failedOrigin) return resolveFlight;
     }
     seq = ++resolveSeq;
     resolveFlight = discoverOrigin().then(function (origin) {
@@ -1007,27 +1089,6 @@
     return 'magnet:?xt=urn:btih:' + matched[1] + (name ? '&dn=' + encodeURIComponent(name) : '');
   }
 
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-    return new Promise(function (resolve, reject) {
-      var area = document.createElement('textarea');
-      area.value = text;
-      area.setAttribute('readonly', '');
-      area.style.position = 'fixed';
-      area.style.left = '-9999px';
-      (document.body || document.documentElement).appendChild(area);
-      area.select();
-      try {
-        if (document.execCommand('copy')) resolve();
-        else reject(nasError('copy'));
-      } catch (error) {
-        reject(error);
-      } finally {
-        if (area.parentNode) area.parentNode.removeChild(area);
-      }
-    });
-  }
-
   function clickableBlock(title) {
     var anchor;
     if (!title) return null;
@@ -1073,14 +1134,16 @@
     if (!window.NasXunleiButton) return false;
     button = new window.NasXunleiButton({
       name: 'Download To Nas',
+      icon: true,
       color: '#1c1b19',
-      className: 'nasxl-btn--row',
+      className: 'nasxl-btn--row nasxl-btn--icon',
       size: {
         minHeight: '22px',
-        fontSize: '10px',
-        padding: '0 8px',
-        margin: '0 10px 0 0',
-        letterSpacing: '0.08em',
+        width: '22px',
+        height: '22px',
+        padding: '0',
+        margin: '0 8px 0 0',
+        letterSpacing: '0',
         flex: 'none'
       },
       downloadLink: function () { return getMagnet(); }
@@ -1137,7 +1200,6 @@
     var link;
     var title;
     var block;
-    var button;
     var mounted;
     injectStyle();
     ensureDetailNas(root);
@@ -1148,37 +1210,7 @@
       if (!link.closest || !link.closest('.data-row')) continue;
       title = titleOf(link);
       block = clickableBlock(title);
-      if (!block) continue;
-      if (block.getAttribute('data-btsow-copy') === '1') {
-        /* 复制按钮已在，下面仍可能要补 NAS。 */
-      } else {
-        button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'cold-copy';
-        button.textContent = '复制';
-        button.setAttribute('aria-label', '复制磁力链接');
-        button.addEventListener('click', (function (anchor, copyButton) {
-          return function (event) {
-            var magnet = magnetFromAnchor(anchor);
-            event.preventDefault();
-            event.stopPropagation();
-            if (!magnet) return;
-            copyText(magnet).then(function () {
-              copyButton.setAttribute('data-state', 'ok');
-              copyButton.textContent = '已复制';
-              window.setTimeout(function () {
-                copyButton.removeAttribute('data-state');
-                copyButton.textContent = '复制';
-              }, 1400);
-            }, function () {
-              copyButton.textContent = '失败';
-              window.setTimeout(function () { copyButton.textContent = '复制'; }, 1400);
-            });
-          };
-        })(link, button));
-        if (placeBeside(title, button, 'after')) block.setAttribute('data-btsow-copy', '1');
-      }
-      if (isDetailPage() || block.getAttribute('data-btsow-row') === '1') continue;
+      if (!block || isDetailPage() || block.getAttribute('data-btsow-row') === '1') continue;
       mounted = callHook(bootOptions.mountRowNas, defaultMountRowNas, [title, (function (anchor) {
         return function () { return magnetFromAnchor(anchor); };
       })(link)]);

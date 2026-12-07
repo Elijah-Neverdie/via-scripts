@@ -1,6 +1,6 @@
 # MissAV Via 辅助
 
-给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.15.0**。
+给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.16.0**。
 
 脚本不再接管网站的播放器：控制条、清晰度、下载图标、亮度音量和拖动进度全部使用网站和 Via 自带的功能（代码里保留旧的整套改造开关 `PLAYER_CONTROLS_ENABLED`，默认关闭）。在原生播放器之上只叠加两样东西：左中右三分区双击，以及 5m / 3m / 1m 快进快退按钮。磁力列表和 BTSOW 页面上的 NAS 迅雷按钮、性冷淡排版来自 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 的两个库，在发布时打进安装包，不再在本仓库里维护第二份。
 
@@ -24,7 +24,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 
 ### MissAV 页面
 
-- 分享按钮旁边的按钮是「BTSOW」。点击后向共享库要当前可用的官方搜索站，打开 `https://{可用官方搜索站}/search/番号`，例如 `https://btsow.lat/search/DAL-013`。地址不再写死 `btsow.live`。选中的源站随后打不开（连不上，或跳到 tellme.pw 防走失页）时，脚本作废这次缓存并再探测一次。
+- 分享按钮旁边的按钮是「BTSOW」。点击后向共享库要当前可用的官方搜索站，打开 `https://{可用官方搜索站}/search/番号`，例如 `https://btsow.lat/search/DAL-013`。地址不再写死 `btsow.live`。库会立刻并行探测 `btsow.lat`、`btsow.com`、`btsow.live`，第一个确认能打开搜索应用的源站胜出，其余探测中止；成功的源站一直用到它真的失败，不再按 12 小时过期。选中的源站随后打不开（连不上，或跳到 tellme.pw 防走失页）时，脚本作废这次缓存并再探测一次。
 - 「收藏」「片单」右侧的「下载」（繁体页面为「下載」）改为弹出磁力下载列表，数据来自页面里的「磁力下载」标签；每一项右侧有「Download To Nas」按钮，用共享的 `NasXunleiButton` 提交到 NAS 迅雷。
 - 有些影片网页本身没有「下载」按钮：只要「磁力下载」里有可用链接，脚本会在「分享」左侧补一个样式一致的「下载」按钮，点击弹出同样的磁力列表；网页自带「下载」时不重复添加。
 - 磁力列表的排序：名称带中文字幕标记的排在前面（`C`、`-C`、`_C`、`UC`、`ch`、`chs`、`cht`，以及「中文字幕」「字幕」「中字」等；名称里的零宽字符会先去掉）；两组内部都按体积从大到小，体积相同保持页面原来的先后，没有体积的排在本组最后。
@@ -32,23 +32,22 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 
 ### BTSOW 页面
 
-打开 `btsow.lat`、`btsow.com`、`btsow.live` 及其子域名时，脚本只调用共享库的 `startBtsow()`，不执行 MissAV 的广告屏蔽和弹窗拦截。界面、复制磁力和 NAS 按钮都在 `btsow-cold.lib.js` 里：
+打开 `btsow.lat`、`btsow.com`、`btsow.live` 及其子域名时，脚本只调用共享库的 `startBtsow()`，不执行 MissAV 的广告屏蔽和弹窗拦截。界面和 NAS 按钮都在 `btsow-cold.lib.js` 里：
 
 - 性冷淡排版：搜索结果、详情页、磁力转换页统一为浅色极简样式，隐藏页面广告 iframe。
-- 搜索结果每一项可以复制磁力链接。
-- 搜索结果每一行的标题左侧有「Download To Nas」，点击直接提交该行磁力，不用先进入详情页。
-- 详情页在「Open with BT Client」右侧也有「Download To Nas」。长按（电脑上为右键）打开 NAS 设置。
+- 搜索结果每一行的标题左侧是一个只有图标的「Download To Nas」，可访问名称和提示仍是 Download To Nas。点一下直接提交该行磁力，不用先进入详情页。搜索结果上没有复制按钮。
+- 详情页在「Open with BT Client」右侧仍是文字按钮「Download To Nas」，和旁边的客户端按钮一致。长按（电脑上为右键）打开 NAS 设置。
 - NAS 账号配置与 MissAV 页面共用，只需设置一次。
 
 ## 下载到 NAS 迅雷
 
 按钮外观和下载规则都在 [bts_web_tool 的 `nas-xunlei-button.lib.js`](vendor/nas-xunlei-button.lib.js)。脚本直接调用 NAS 迅雷（`cnk3x/xunlei`，端口 2345）网页所用的接口，不打开迅雷网页，所以在 Via 里也能用。
 
-- 首次使用：点击磁力列表右上角「NAS 设置」，或长按任意「Download To Nas」按钮，填写迅雷网页的账号和密码。IP 留空会自动在 `10.10.10.10` 和 `10.144.0.1` 中选延迟最低的。
+- 首次使用：点击磁力列表右上角「NAS 设置」，或长按任意「Download To Nas」按钮，填写迅雷网页的账号和密码。地址每行一个，顺序就是提交时的尝试顺序，可以写 IPv4 或 IPv6（IPv6 请求会写成 `http://[地址]:2345/`）。脚本不能 ping，每个地址先对 2345 端口做一次短的连通性检查，通了再提交；一个不通就试下一个，某个地址已经接受这次提交（含任务已存在或按规则跳过）就停。创建请求已经发出但连接中断时，不再把同一个磁力提交到下一个地址。列表留空时仍按 `10.10.10.10`、`10.144.0.1` 的顺序尝试，默认值里没有公网 IPv6。
 - 下载目录固定为「迅雷测试」，NAS 迅雷里没有这个目录就停止。
 - 只下载视频：只看迅雷默认勾选的文件；视频体积不足默认勾选总大小的 45% 就跳过；视频都小于 50MB 时下载默认勾选的全部文件；否则排除非视频和不足最大视频 10% 的广告小片。
 - 提交前按磁力哈希查重，已有任务时显示当前进度，不会重复添加。
-- 配置存在 GM 键 `nas_cfg`。GM 读不到时用 `localStorage` 键 `via-missav-nas_cfg`。保存时两边都写。
+- 配置存在 GM 键 `nas_cfg`。GM 读不到时用 `localStorage` 键 `via-missav-nas_cfg`。保存时两边都写。新结构是 `{"ip","ips","user","pass"}`，`ip` 始终是列表第一项。以前只存了 `{"ip","user","pass"}` 的配置仍然当成只有这一项的列表。
 - 手机必须能连上 NAS（同一局域网，或通过 ZeroTier 连到 `10.144.0.1`）。局域网地址不走代理，Via 不开代理时可以直接访问。
 - 需要 `GM_xmlhttpRequest`（Via 和 Tampermonkey 都支持）。Via 对 401 等非 2xx 响应会触发 `onerror`，库里只要响应带了状态码就按成功或失败处理。
 - 没有 `GM_openInTab` 时，Ctrl 或 Command 加点击改为直接下载。Via 这份脚本不声明这个可选授权。
@@ -58,11 +57,11 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 `vendor/nas-xunlei-button.lib.js` 和 `vendor/btsow-cold.lib.js` 是从 bts_web_tool 按提交复制的。当前提交、分支和刷新命令写在 [vendor/README.md](vendor/README.md) 和 [vendor/SOURCE](vendor/SOURCE)。
 
 ```bash
-scripts/vendor-bts-libs.sh e6d20f7220db32bc0de38d2d1fb5bedab890eefe
+scripts/vendor-bts-libs.sh 0956c1166ae1f3cb80183f2e047fcaa79b88e065
 node scripts/bundle-missav.js
 node scripts/check-missav.js
 ```
 
 `node scripts/bundle-missav.js` 生成 `dist/missav.user.js`：先是本脚本的元数据，然后是 NAS 库、BTSOW 库，最后是 `missav.js` 里 Via 自己的播放器、广告和磁力列表。`dist/` 不提交。
 
-推送形如 `v1.15.0` 的标签后，GitHub Actions 会做同一次打包，并把 `missav.user.js` 上传到该标签的 Release。Via 的更新地址指向 `releases/latest/download/missav.user.js`。
+推送形如 `v1.16.0` 的标签后，GitHub Actions 会做同一次打包，并把 `missav.user.js` 上传到该标签的 Release。Via 的更新地址指向 `releases/latest/download/missav.user.js`。

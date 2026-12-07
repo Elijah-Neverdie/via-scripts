@@ -18,9 +18,12 @@
  *
  * 不要 @require 本仓库的 bts_web_tool.user.js。
  *
- * 存储：GM 键 nas_cfg（{"ip","user","pass"}）。GM 读不到时用
- * localStorage 键 via-missav-nas_cfg。保存时两边都写。
- * 默认探测 10.10.10.10 与 10.144.0.1，下载目录固定「迅雷测试」。
+ * 存储：GM 键 nas_cfg。GM 读不到时用 localStorage 键 via-missav-nas_cfg。
+ * 保存时两边都写。新结构是 {"ip","ips","user","pass"}，ips 是按顺序尝试的地址列表，
+ * ip 始终是列表第一项，给只读 ip 的旧调用留着。旧的 {"ip","user","pass"} 会当成只有一项的列表。
+ * 列表留空时按 10.10.10.10、10.144.0.1 的顺序做连通性检查再提交。
+ * 地址可以是 IPv4 或 IPv6；IPv6 写进 URL 时会加上方括号。不要在默认值里写公网 IPv6。
+ * 下载目录固定「迅雷测试」。脚本不能 ICMP ping，连通性检查是对 2345 端口的短 HTTP 请求。
  *
  * 只下载视频：默认不勾选 txt / url / nfo / lnk；视频体积不足默认勾选
  * 总大小的 45% 就跳过；视频都小于 50MB 时下载默认勾选的全部文件；
@@ -34,14 +37,17 @@
  *     size: 'small' | 'medium' | 'large',   // 或 { minHeight, fontSize, padding }
  *     position: { target: elementOrSelector, where: 'afterend' }, // 可省略
  *     className: 'nasxl-btn--row',          // 追加在 nasxl-btn 之后，可省略
+ *     icon: true,                              // 只显示下载图标，aria-label / title 仍是 name
  *     downloadLink: 'magnet:?xt=urn:btih:...' 或 function () { return magnet; }
  *   }).mount();
  *   // 没有 position 时 mount() 只创建按钮，由调用方插入页面。
  *
  *   NasXunleiButton.openSettings()
- *   NasXunleiButton.getConfig()   // { ip, user, pass }
+ *   NasXunleiButton.getConfig()   // { ip, ips, user, pass }
  *   NasXunleiButton.submit(magnet) // Promise<{ status, message, progress, task, line }>
  *   // status: 'ok' | 'exists' | 'skipped'
+ *   // 提交时按 ips 顺序做短连通性检查。一个地址不通就试下一个。
+ *   // 某个地址已经接受提交（含已存在、按规则跳过）就停止，避免同一个磁力排两次。
  *
  * 实例方法：mount() / destroy() / setName() / setColor() / setSize() / setDownloadLink() / getLink()
  * 交互：点击下载；Ctrl 或 Command+点击在有 GM_openInTab 时打开 NAS 迅雷网页；右键或长按打开设置。
@@ -51,7 +57,7 @@
 
   if (window.NasXunleiButton) return;
 
-  var VERSION = '2.1.0';
+  var VERSION = '2.2.0';
   var ENGINE_PORT = 2345;
   var ENGINE_PAGE = '/webman/3rdparty/pan-xunlei-com/index.cgi/';
   var CANDIDATE_IPS = ['10.10.10.10', '10.144.0.1'];
@@ -59,6 +65,7 @@
   var CFG_KEY = 'nas_cfg';
   var LS_KEY = 'via-missav-nas_cfg';
   var BTN_TEXT = 'Download To Nas';
+  var DOWNLOAD_ICON = '<svg class="nasxl-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 3.2a.9.9 0 0 1 .9.9v8.05l2.22-2.22a.9.9 0 1 1 1.27 1.27l-3.76 3.76a.9.9 0 0 1-1.27 0l-3.76-3.76a.9.9 0 1 1 1.27-1.27L11.1 12.15V4.1a.9.9 0 0 1 .9-.9zM5 18.2a.9.9 0 0 1 .9.9v.9h12.2v-.9a.9.9 0 1 1 1.8 0v1.8a.9.9 0 0 1-.9.9H4.1a.9.9 0 0 1-.9-.9v-1.8a.9.9 0 0 1 .9-.9z"/></svg>';
   var SESSION_MS = 10 * 60 * 1000;
   var VIDEO_EXT = ['mp4', 'mkv', 'avi', 'wmv', 'mov', 'flv', 'ts', 'm2ts', 'mts', 'rmvb', 'rm', 'mpg', 'mpeg', 'm4v', 'webm', '3gp', 'vob', 'asf', 'f4v', 'ogv', 'divx'];
   var UNCHECKED_EXT = ['txt', 'url', 'nfo', 'lnk'];
@@ -155,7 +162,7 @@
     '  font: 400 13px/1.6 "Avenir Next", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;',
     '  max-width: 92vw;',
     '  padding: 20px 22px;',
-    '  width: 360px;',
+    '  width: 420px;',
     '}',
     '.nasxl-dialog__title { font-size: 12px; letter-spacing: 0.14em; margin-bottom: 12px; }',
     '.nasxl-dialog__label {',
@@ -203,7 +210,44 @@
     '  background: #1c1b19;',
     '  color: #f3f2ee;',
     '}',
-    '.nasxl-dialog__btn:disabled { cursor: wait; opacity: 0.5; }'
+    '.nasxl-dialog__btn:disabled { cursor: wait; opacity: 0.5; }',
+    '.nasxl-dialog__area {',
+    '  background: transparent;',
+    '  border: 1px solid #1c1b19;',
+    '  border-radius: 0;',
+    '  box-sizing: border-box;',
+    '  color: #1c1b19;',
+    '  display: block;',
+    '  font: inherit;',
+    '  min-height: 96px;',
+    '  padding: 7px 9px;',
+    '  resize: vertical;',
+    '  width: 100%;',
+    '}',
+    '.nasxl-btn--icon,',
+    '.nasxl-btn[data-nasxl-icon="1"] {',
+    '  align-items: center;',
+    '  display: inline-flex;',
+    '  justify-content: center;',
+    '  letter-spacing: 0;',
+    '  line-height: 0;',
+    '  min-width: 22px;',
+    '  padding: 0;',
+    '  text-transform: none;',
+    '}',
+    '.nasxl-btn--icon .nasxl-icon,',
+    '.nasxl-btn[data-nasxl-icon="1"] .nasxl-icon {',
+    '  display: block;',
+    '  pointer-events: none;',
+    '}',
+    '.nasxl-btn--icon[data-state="loading"]::before,',
+    '.nasxl-btn[data-nasxl-icon="1"][data-state="loading"]::before {',
+    '  margin-right: 0;',
+    '}',
+    '.nasxl-btn--icon[data-state="loading"] .nasxl-icon,',
+    '.nasxl-btn[data-nasxl-icon="1"][data-state="loading"] .nasxl-icon {',
+    '  display: none;',
+    '}'
   ].join('\n');
 
   var SIZE_PRESETS = {
@@ -252,14 +296,68 @@
     }, ms || 3800);
   }
 
+  function normalizeIp(value) {
+    var text = String(value || '').replace(/^\s+|\s+$/g, '');
+    var end;
+    if (!text) return '';
+    text = text.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+    text = text.split('?')[0].split('#')[0];
+    if (text.indexOf('/') !== -1) text = text.split('/')[0];
+    if (text.charAt(0) === '[') {
+      end = text.indexOf(']');
+      text = end === -1 ? '' : text.slice(1, end);
+    } else if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(text)) {
+      text = text.replace(/:\d+$/, '');
+    }
+    return String(text || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+  }
+
+  function parseIpText(text) {
+    var parts = String(text || '').split(/[\s,;，]+/);
+    var out = [];
+    var i;
+    var ip;
+    for (i = 0; i < parts.length; i++) {
+      ip = normalizeIp(parts[i]);
+      if (!ip || out.indexOf(ip) !== -1) continue;
+      out.push(ip);
+    }
+    return out;
+  }
+
+  function ipsFromCfg(cfg) {
+    var source;
+    var out = [];
+    var i;
+    var ip;
+    cfg = cfg || {};
+    if (typeof cfg.ips === 'string') return parseIpText(cfg.ips);
+    if (cfg.ips && typeof cfg.ips.length === 'number') {
+      source = cfg.ips;
+      for (i = 0; i < source.length; i++) {
+        ip = normalizeIp(source[i]);
+        if (!ip || out.indexOf(ip) !== -1) continue;
+        out.push(ip);
+      }
+      if (out.length) return out;
+    }
+    if (cfg.ip) return parseIpText(String(cfg.ip));
+    return [];
+  }
+
+  function packCfg(ips, user, pass) {
+    var list = ips || [];
+    return { ip: list[0] || '', ips: list.slice(), user: user || '', pass: pass || '' };
+  }
+
   function parseCfg(raw) {
     var cfg = {};
-    if (!raw) return { ip: '', user: '', pass: '' };
+    if (!raw) return packCfg([], '', '');
     if (typeof raw === 'object') cfg = raw;
     else {
       try { cfg = JSON.parse(raw) || {}; } catch (e) { cfg = {}; }
     }
-    return { ip: cfg.ip || '', user: cfg.user || '', pass: cfg.pass || '' };
+    return packCfg(ipsFromCfg(cfg), cfg.user || '', cfg.pass || '');
   }
 
   function getCfg() {
@@ -274,7 +372,8 @@
   }
 
   function saveCfg(cfg) {
-    var raw = JSON.stringify({ ip: cfg.ip || '', user: cfg.user || '', pass: cfg.pass || '' });
+    var packed = packCfg(ipsFromCfg(cfg), cfg.user || '', cfg.pass || '');
+    var raw = JSON.stringify(packed);
     try {
       if (typeof GM_setValue === 'function') GM_setValue(CFG_KEY, raw);
     } catch (e) { /* GM 不可用时仍写 localStorage */ }
@@ -365,46 +464,50 @@
     });
   }
 
-  function probeIp(ip) {
+  function ipList(cfg) {
+    var listed = ipsFromCfg(cfg);
+    if (listed.length) return listed;
+    return CANDIDATE_IPS.slice();
+  }
+
+  function pingIp(ip) {
     var started = Date.now();
-    return nasHttp('GET', nasBase(ip), {}, null, 2500).then(function () {
-      return { ip: ip, ok: true, ms: Date.now() - started };
+    return nasHttp('GET', nasBase(ip), {}, null, 2500).then(function (r) {
+      return { ip: ip, ok: !!(r && r.status), ms: Date.now() - started };
     }, function () {
       return { ip: ip, ok: false, ms: 0 };
     });
   }
 
-  function detectIp() {
-    return Promise.all([probeIp(CANDIDATE_IPS[0]), probeIp(CANDIDATE_IPS[1])]).then(function (results) {
-      var ok = [];
-      var i;
-      for (i = 0; i < results.length; i++) if (results[i].ok) ok.push(results[i]);
-      ok.sort(function (a, b) { return a.ms - b.ms; });
-      return { best: ok.length ? ok[0].ip : '', results: results };
-    });
+  function checkIps(ips) {
+    var index = 0;
+    var results = [];
+    function step() {
+      var ip;
+      if (index >= ips.length) return Promise.resolve(results);
+      ip = ips[index];
+      index += 1;
+      return pingIp(ip).then(function (probe) {
+        results.push(probe);
+        return step();
+      });
+    }
+    return step();
   }
 
   function formatDetect(results) {
     var lines = [];
     var i;
     for (i = 0; i < results.length; i++) {
-      lines.push(results[i].ip + (results[i].ok ? '  ' + results[i].ms + 'ms' : '  不通'));
+      lines.push(results[i].ip + (results[i].ok ? ('  ' + (results[i].ms || 0) + 'ms') : '  不通'));
     }
     return lines.join('\n');
   }
 
-  function ensureIp(cfg) {
-    if (cfg.ip) return Promise.resolve(cfg);
-    toast('正在检测 NAS IP…');
-    return detectIp().then(function (d) {
-      if (!d.best) {
-        throw nasError('未检测到可连通的 NAS（已尝试 ' + CANDIDATE_IPS.join('、') + '）。请右键按钮手动设置 IP。\n' + formatDetect(d.results));
-      }
-      cfg.ip = d.best;
-      saveCfg(cfg);
-      toast('已选择延迟最低的 NAS：' + cfg.ip);
-      return cfg;
-    });
+  function firstReachable(results) {
+    var i;
+    for (i = 0; i < results.length; i++) if (results[i].ok) return results[i].ip;
+    return '';
   }
 
   function nasOpen(cfg) {
@@ -629,6 +732,11 @@
       if (data && data.task) return data.task;
       if (data && data.error === 'task_daily_create_limit') throw nasError('今天的迅雷免费下载任务数已用完');
       throw nasError((data && (data.error_description || data.error)) || 'NAS 迅雷没有创建任务');
+    }).catch(function (err) {
+      if (err && err.kind === 'net') {
+        throw nasError('提交已经发往 ' + cfg.ip + '，但连接中断。为避免同一个磁力重复排队，不再尝试下一个地址。', 'submit');
+      }
+      throw err;
     });
   }
 
@@ -664,13 +772,34 @@
     });
   }
 
+  function submitOrdered(cfg, magnet) {
+    var ips = ipList(cfg);
+    function run(index, prev) {
+      var ip;
+      var attempt;
+      if (index >= ips.length) {
+        return Promise.reject(prev || nasError('未检测到可连通的 NAS（已尝试 ' + ips.join('、') + '）。请右键按钮检查地址。', 'net'));
+      }
+      ip = ips[index];
+      attempt = { ip: ip, ips: ips, user: cfg.user, pass: cfg.pass };
+      return pingIp(ip).then(function (probe) {
+        if (!probe.ok) return run(index + 1, nasError('无法连接 NAS（' + ip + '）', 'net'));
+        return nasSubmit(attempt, magnet).catch(function (err) {
+          if (err && err.kind === 'net') return run(index + 1, err);
+          throw err;
+        });
+      });
+    }
+    return run(0, null);
+  }
+
   function submitMagnet(magnet) {
     var cfg;
     magnet = String(magnet || '').trim();
     if (!/^magnet:\?/.test(magnet)) return Promise.reject(nasError('无磁力链接'));
     cfg = getCfg();
     if (!cfg.user || !cfg.pass) return Promise.reject(nasError('请先设置 NAS 迅雷的账号和密码', 'config'));
-    return ensureIp(cfg).then(function (ready) { return nasSubmit(ready, magnet); });
+    return submitOrdered(cfg, magnet);
   }
 
   function openEnginePage(ip) {
@@ -708,10 +837,10 @@
     wrap.innerHTML =
       '<div class="nasxl-dialog__box" role="dialog" aria-label="NAS 迅雷设置">' +
       '<div class="nasxl-dialog__title">NAS 迅雷设置</div>' +
-      '<label class="nasxl-dialog__label">NAS IP</label>' +
-      '<div class="nasxl-dialog__row">' +
-      '<input class="nasxl-dialog__input" data-f="ip" placeholder="留空则自动检测延迟最低的 IP" autocomplete="off">' +
-      '<button type="button" class="nasxl-dialog__btn" data-a="detect">检测</button>' +
+      '<label class="nasxl-dialog__label">NAS 地址（从上到下依次尝试，支持 IPv6）</label>' +
+      '<textarea class="nasxl-dialog__area" data-f="ips" rows="4" spellcheck="false" autocomplete="off"></textarea>' +
+      '<div class="nasxl-dialog__actions" style="justify-content:flex-start;margin-top:8px">' +
+      '<button type="button" class="nasxl-dialog__btn" data-a="detect">检测连通</button>' +
       '</div>' +
       '<div class="nasxl-dialog__hint" data-r="detect"></div>' +
       '<label class="nasxl-dialog__label">账号</label>' +
@@ -725,7 +854,8 @@
       '</div>' +
       '</div>';
     (document.body || document.documentElement).appendChild(wrap);
-    fieldOf(wrap, 'ip').value = cfg.ip;
+    fieldOf(wrap, 'ips').value = (cfg.ips || []).join('\n');
+    fieldOf(wrap, 'ips').placeholder = '每行一个地址，按从上到下的顺序尝试。留空则使用 10.10.10.10 和 10.144.0.1。支持 IPv6。';
     fieldOf(wrap, 'user').value = cfg.user;
     fieldOf(wrap, 'pass').value = cfg.pass;
 
@@ -736,12 +866,16 @@
     onKey = function (event) { if (event.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey, true);
 
+    function targetsOf() {
+      var typed = parseIpText(fieldOf(wrap, 'ips').value);
+      return typed.length ? typed : CANDIDATE_IPS.slice();
+    }
+
     function doDetect() {
       hintOf(wrap, 'detect').textContent = '检测中…';
-      return detectIp().then(function (d) {
-        hintOf(wrap, 'detect').textContent = formatDetect(d.results);
-        if (d.best) fieldOf(wrap, 'ip').value = d.best;
-        return d.best;
+      return checkIps(targetsOf()).then(function (results) {
+        hintOf(wrap, 'detect').textContent = formatDetect(results);
+        return results;
       });
     }
 
@@ -757,35 +891,32 @@
       if (action === 'detect') { doDetect(); return; }
       if (action !== 'save') return;
       saveBtn = wrap.querySelector('[data-a="save"]');
-      next = {
-        ip: fieldOf(wrap, 'ip').value.trim(),
-        user: fieldOf(wrap, 'user').value.trim(),
-        pass: fieldOf(wrap, 'pass').value
-      };
+      next = packCfg(parseIpText(fieldOf(wrap, 'ips').value), fieldOf(wrap, 'user').value.trim(), fieldOf(wrap, 'pass').value);
       if (forceSave) {
         saveCfg(next);
         close();
-        toast('NAS 设置已保存：' + (next.ip || '未设置 IP'));
+        toast('NAS 设置已保存：' + (next.ips.length ? next.ips.join('、') : '未设置地址'));
         return;
       }
       saveBtn.disabled = true;
-      (next.ip ? Promise.resolve(next.ip) : doDetect()).then(function (ip) {
-        if (!ip) {
-          hintOf(wrap, 'verify').textContent = '未检测到可连通的 NAS，请手动填写 IP';
-          saveBtn.disabled = false;
+      checkIps(next.ips.length ? next.ips : CANDIDATE_IPS.slice()).then(function (results) {
+        var reachable = firstReachable(results);
+        hintOf(wrap, 'detect').textContent = formatDetect(results);
+        if (!reachable) {
+          saveCfg(next);
+          close();
+          toast('地址已保存。当前按顺序都连不上，提交时会再试。');
           return null;
         }
-        next.ip = ip;
-        fieldOf(wrap, 'ip').value = ip;
         if (!next.user) return { skipVerify: true };
         hintOf(wrap, 'verify').textContent = '验证账号中…';
         nasSession = null;
-        return nasOpen(next);
+        return nasOpen({ ip: reachable, ips: next.ips, user: next.user, pass: next.pass });
       }).then(function (result) {
         if (result === null) return;
         saveCfg(next);
         close();
-        toast('NAS 设置已保存：' + (next.ip || '未设置 IP'));
+        toast('NAS 设置已保存：' + (next.ips.length ? next.ips.join('、') : '未设置地址'));
       }).catch(function (err) {
         hintOf(wrap, 'verify').textContent = '验证失败：' + ((err && err.message) || err) + '。再次点击将仍然保存。';
         saveBtn.textContent = '仍然保存';
@@ -795,8 +926,23 @@
     });
   }
 
+  function isIconButton(button) {
+    return !!(button && (button._nasxlIcon || button.getAttribute('data-nasxl-icon') === '1'));
+  }
+
   function setBusy(button, busy) {
     window.clearInterval(button._tick);
+    if (isIconButton(button)) {
+      button.disabled = !!busy;
+      if (busy) {
+        button.setAttribute('data-state', 'loading');
+        button.setAttribute('aria-busy', 'true');
+      } else {
+        if (button.getAttribute('data-state') === 'loading') button.removeAttribute('data-state');
+        button.removeAttribute('aria-busy');
+      }
+      return;
+    }
     if (busy) {
       var since = Date.now();
       button.disabled = true;
@@ -832,7 +978,12 @@
     setBusy(button, false);
     if (res.status === 'ok') {
       button.setAttribute('data-state', 'ok');
-      button.textContent = 'NAS迅雷正在下载 · ' + secs + 's';
+      if (isIconButton(button)) {
+        button.setAttribute('aria-label', 'NAS迅雷正在下载');
+        button.title = 'NAS迅雷正在下载 · ' + secs + 's';
+      } else {
+        button.textContent = 'NAS迅雷正在下载 · ' + secs + 's';
+      }
       toast(res.message + '\n' + cost, 'ok', 9000);
       return;
     }
@@ -847,6 +998,7 @@
     var visible;
     var cfg;
     var started;
+    var listed;
     if (button.disabled) return;
     magnet = String(magnet || '').trim();
     if (!/^magnet:\?/.test(magnet)) {
@@ -860,17 +1012,26 @@
       return;
     }
     visible = !!(event && (event.ctrlKey || event.metaKey));
+    if (visible) {
+      listed = ipsFromCfg(cfg);
+      if (listed.length && openEnginePage(listed[0])) {
+        toast('已打开 NAS 迅雷网页');
+        return;
+      }
+      if (!listed.length) {
+        setBusy(button, true);
+        checkIps(CANDIDATE_IPS.slice()).then(function (results) {
+          var ip = firstReachable(results);
+          setBusy(button, false);
+          if (ip && openEnginePage(ip)) toast('已打开 NAS 迅雷网页');
+          else toast('没有可打开的 NAS 地址', 'error');
+        });
+        return;
+      }
+    }
     started = Date.now();
     setBusy(button, true);
-    ensureIp(cfg).then(function (ready) {
-      if (visible && openEnginePage(ready.ip)) {
-        setBusy(button, false);
-        toast('已打开 NAS 迅雷网页');
-        return null;
-      }
-      return nasSubmit(ready, magnet);
-    }).then(function (res) {
-      if (!res) return;
+    submitOrdered(cfg, magnet).then(function (res) {
       finishDownload(button, started, res);
     }).catch(function (err) {
       failDownload(button, started, err);
@@ -890,6 +1051,7 @@
     this.size = o.size || 'medium';
     this.position = o.position || null;
     this.className = o.className || '';
+    this.icon = !!o.icon;
     this.downloadLink = o.downloadLink == null ? null : o.downloadLink;
     this.el = null;
   }
@@ -931,9 +1093,17 @@
     btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'nasxl-btn' + (this.className ? ' ' + this.className : '');
-    btn.textContent = this.name;
     btn._nasxlName = this.name;
-    btn.title = '点击：下载到 NAS 迅雷；Ctrl+点击：打开 NAS 迅雷网页；右键或长按：设置';
+    btn._nasxlIcon = this.icon ? '1' : '';
+    if (this.icon) {
+      btn.innerHTML = DOWNLOAD_ICON;
+      btn.setAttribute('data-nasxl-icon', '1');
+      btn.setAttribute('aria-label', this.name);
+      btn.title = this.name;
+    } else {
+      btn.textContent = this.name;
+      btn.title = '点击：下载到 NAS 迅雷；Ctrl+点击：打开 NAS 迅雷网页；右键或长按：设置';
+    }
     this.el = btn;
     this.applyStyle();
 
@@ -983,6 +1153,11 @@
     this.name = name;
     if (!this.el) return;
     this.el._nasxlName = name;
+    if (this.icon) {
+      this.el.setAttribute('aria-label', name);
+      if (this.el.getAttribute('data-state') !== 'ok') this.el.title = name;
+      return;
+    }
     if (this.el.getAttribute('data-state') !== 'loading' && this.el.getAttribute('data-state') !== 'ok') {
       this.el.textContent = name;
     }
