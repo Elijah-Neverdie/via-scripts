@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.14.2
-// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（全屏可用）；“BTSOW”按钮搜索番号，视频下方“下载”弹出磁力下载列表，可一键下载到 NAS 迅雷，并屏蔽悬浮广告；BTSOW 页面同步整合性冷淡排版、复制磁力与 Download To Nas
+// @version      1.15.0
+// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（全屏可用）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
@@ -17,9 +17,17 @@
 // @match        *://*.missav.live/*
 // @match        *://thisav.com/*
 // @match        *://*.thisav.com/*
+// @match        *://btsow.lat/*
+// @match        *://*.btsow.lat/*
+// @match        *://btsow.com/*
+// @match        *://*.btsow.com/*
 // @match        *://btsow.live/*
 // @match        *://*.btsow.live/*
 // @run-at       document-start
+// @connect      tellme.pw
+// @connect      btsow.lat
+// @connect      btsow.com
+// @connect      btsow.live
 // @connect      10.10.10.10
 // @connect      10.144.0.1
 // @connect      *
@@ -3090,8 +3098,17 @@
     return Boolean(el.querySelector("#player, .plyr, video.player"));
   }
 
+  function isSharedLibUi(el) {
+    var cls;
+    if (!el) return false;
+    if (el.id === "nasxl-nas-dialog" || el.id === "nasxl-style" || el.id === "btsow-cold-style") return true;
+    cls = el.className && el.className.toString ? el.className.toString() : "";
+    return /(^|\s)nasxl-(dialog|toast)(\s|$)/.test(cls);
+  }
+
   function isProtected(el) {
     if (!el || el === document.body || el === document.documentElement) return true;
+    if (isSharedLibUi(el)) return true;
     if (
       el.id === BTN_ID ||
       el.id === "player" ||
@@ -3305,7 +3322,8 @@
   function isOurUi(el) {
     return (
       el &&
-      (el.id === BTN_ID ||
+      (isSharedLibUi(el) ||
+        el.id === BTN_ID ||
         el.id === "via-missav-toast" ||
         el.id === "via-missav-seek-hint" ||
         el.id === "via-missav-overlay" ||
@@ -3828,28 +3846,12 @@
       "#via-missav-magnets .via-m-item{display:flex;align-items:center;gap:.75rem;box-sizing:border-box;" +
       "margin:0;padding:.7rem 1rem;border-top:1px solid rgba(255,255,255,.08);text-align:left;line-height:1.35;}" +
       "#via-missav-magnets .via-m-info{flex:1;min-width:0;}" +
-      ".via-nasxl-btn{appearance:none;-webkit-appearance:none;flex:none;background:transparent;border:1px solid #eceff4;" +
-      "border-radius:0;color:#eceff4;cursor:pointer;font:400 10px/1 'Avenir Next','Segoe UI','PingFang SC','Microsoft YaHei UI',sans-serif;" +
-      "letter-spacing:.14em;min-height:30px;padding:0 10px;text-transform:uppercase;white-space:nowrap;}" +
-      ".via-nasxl-btn:active:not(:disabled){background:#eceff4;color:#2e3440;}" +
-      ".via-nasxl-btn[data-state='ok']{background:#2f7d4f;border-color:#2f7d4f;color:#fff;text-transform:none;letter-spacing:.04em;}" +
-      ".via-nasxl-btn[data-state='loading']{background:#d9d8d3;border-color:#b9b8b2;color:#77766f;cursor:wait;" +
-      "text-transform:none;letter-spacing:.04em;}" +
-      "#via-nasxl-dialog{position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483300;display:flex;" +
-      "align-items:center;justify-content:center;background:rgba(28,27,25,.45);}" +
-      "#via-nasxl-dialog .via-nasxl-box{background:#f3f2ee;border:1px solid #1c1b19;color:#1c1b19;box-sizing:border-box;" +
-      "font:400 13px/1.6 'Avenir Next','Segoe UI','PingFang SC','Microsoft YaHei UI',sans-serif;width:360px;max-width:92vw;padding:20px 22px;}" +
-      "#via-nasxl-dialog .via-nasxl-title{font-size:12px;letter-spacing:.14em;margin-bottom:12px;}" +
-      "#via-nasxl-dialog .via-nasxl-label{display:block;color:#77766f;font-size:11px;letter-spacing:.1em;margin:10px 0 4px;}" +
-      "#via-nasxl-dialog .via-nasxl-row{display:flex;gap:8px;}" +
-      "#via-nasxl-dialog .via-nasxl-input{flex:1;width:100%;box-sizing:border-box;background:transparent;border:1px solid #1c1b19;" +
-      "border-radius:0;color:#1c1b19;font:inherit;padding:7px 9px;}" +
-      "#via-nasxl-dialog .via-nasxl-hint{color:#77766f;font-size:11px;min-height:4px;white-space:pre-line;}" +
-      "#via-nasxl-dialog .via-nasxl-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;}" +
-      "#via-nasxl-dialog .via-nasxl-dbtn{background:transparent;border:1px solid #1c1b19;border-radius:0;color:#1c1b19;" +
-      "cursor:pointer;font:inherit;padding:6px 14px;}" +
-      "#via-nasxl-dialog .via-nasxl-dbtn.is-primary{background:#1c1b19;color:#f3f2ee;}" +
-      "#via-nasxl-dialog .via-nasxl-dbtn:disabled{opacity:.5;cursor:wait;}" +
+      "#via-missav-magnets .nasxl-btn{flex:none;margin:0;white-space:nowrap;}" +
+      "#via-missav-magnets .nasxl-btn:not([data-state]){color:#eceff4;border-color:#eceff4;}" +
+      "#via-missav-magnets .nasxl-btn:not([data-state]):hover:not(:disabled)," +
+      "#via-missav-magnets .nasxl-btn:not([data-state]):active:not(:disabled){background:#eceff4;color:#2e3440;}" +
+      "#nasxl-nas-dialog{z-index:2147483600;}" +
+      "body>.nasxl-toast{z-index:2147483600;}" +
       "#via-missav-magnets .via-m-name{display:block;font-size:14px;color:#ebcb8b;word-break:break-all;}" +
       "#via-missav-magnets .via-m-tag{display:inline-block;margin-left:.5em;padding:0 .45em;border-radius:4px;" +
       "font-size:12px;color:#fff;background:#bf616a;vertical-align:baseline;}" +
@@ -3875,8 +3877,102 @@
     return svg;
   }
 
-  function btsowUrl(code) {
-    return "https://btsow.live/search/" + encodeURIComponent(code);
+  function btsowOriginOf(url) {
+    var matched = /^https?:\/\/[^/?#]+/i.exec(String(url || ""));
+    return matched ? matched[0] : "";
+  }
+
+  function btsowGm() {
+    if (typeof GM_xmlhttpRequest === "function") return GM_xmlhttpRequest;
+    if (typeof GM !== "undefined" && GM && typeof GM.xmlHttpRequest === "function") return GM.xmlHttpRequest;
+    return null;
+  }
+
+  function btsowResponseText(response) {
+    if (!response) return "";
+    if (typeof response.responseText === "string") return response.responseText;
+    if (typeof response.response === "string") return response.response;
+    return "";
+  }
+
+  /* ok：响应是 BTSOW 应用。fail：连不上、跳到防走失页，或明确不是搜索站。unknown：有成功状态但没有正文。 */
+  function classifyBtsowResponse(response) {
+    var text = btsowResponseText(response);
+    var status = Number(response && response.status) || 0;
+    var finalUrl = (response && (response.finalUrl || response.responseURL || response.responseUrl)) || "";
+    var app = text.indexOf("bts.min.js") !== -1 || text.indexOf("bts-site-index") !== -1;
+    var portal = text.indexOf("tm-links") !== -1 || text.indexOf("tm-page") !== -1;
+    if (/tellme\.pw/i.test(finalUrl)) return "fail";
+    if (portal && !app) return "fail";
+    if (app && status >= 200 && status < 400) return "ok";
+    if (!text && status >= 200 && status < 300) return "unknown";
+    return "fail";
+  }
+
+  function probeBtsowOrigin(origin) {
+    return new Promise(function (resolve) {
+      var gm = btsowGm();
+      var url = String(origin || "").replace(/\/+$/, "") + "/search/btsow";
+      if (!gm || !origin) {
+        resolve("unknown");
+        return;
+      }
+      try {
+        gm({
+          method: "GET",
+          url: url,
+          timeout: 8000,
+          anonymous: true,
+          headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
+          onload: function (response) { resolve(classifyBtsowResponse(response)); },
+          onerror: function (response) {
+            if (response && response.status) resolve(classifyBtsowResponse(response));
+            else resolve("fail");
+          },
+          ontimeout: function () { resolve("fail"); }
+        });
+      } catch (e) {
+        resolve("fail");
+      }
+    });
+  }
+
+  /* searchUrl 给出当前可用官方站的 /search/番号。这个源站随后打不开时作废缓存并再查一次。 */
+  function openBtsowSearch(code, done) {
+    var cold = window.BtsowCold;
+    var tried = {};
+    function finish() {
+      if (typeof done === "function") done();
+    }
+    function fail(err) {
+      toast((err && err.message) || "BTSOW 搜索失败", true);
+      finish();
+    }
+    function attempt() {
+      if (!cold || typeof cold.searchUrl !== "function") {
+        fail(new Error("BTSOW 搜索库没有加载。请安装发布页里的 missav.user.js"));
+        return;
+      }
+      cold.searchUrl(code).then(function (url) {
+        var origin = btsowOriginOf(url);
+        probeBtsowOrigin(origin).then(function (state) {
+          if (state === "ok" || state === "unknown") {
+            openExternal(url);
+            finish();
+            return;
+          }
+          if (!origin || tried[origin]) {
+            fail(new Error("没有可用的 BTSOW 搜索站"));
+            return;
+          }
+          tried[origin] = 1;
+          if (typeof cold.invalidateOrigin === "function") cold.invalidateOrigin(origin);
+          attempt();
+        });
+      }).catch(fail);
+    }
+    toast("正在查找 BTSOW…", false, 8000);
+    attempt();
   }
 
   /* 用一次临时链接点击在新标签打开，不受我们对 window.open 的广告拦截影响 */
@@ -4177,625 +4273,33 @@
     shareBtn.insertAdjacentElement("beforebegin", createMagnetButton(shareBtn, /片單/.test(rowText) ? "下載" : "下载"));
   }
 
-  /* ---- NAS 迅雷：直接调用迅雷网页用的接口提交任务（规则同 bts_web_tool） ---- */
+  /* NAS 按钮和设置来自打包进来的 nas-xunlei-button.lib.js。 */
 
-  var NAS_PORT = 2345;
-  var NAS_PATH = "/webman/3rdparty/pan-xunlei-com/index.cgi/";
-  var NAS_IPS = ["10.10.10.10", "10.144.0.1"];
-  var NAS_FOLDER = "迅雷测试";
-  var NAS_CFG_KEY = "nas_cfg";
-  var NAS_BTN_TEXT = "Download To Nas";
-  var NAS_VIDEO_EXT = "mp4 mkv avi wmv mov flv ts m2ts mts rmvb rm mpg mpeg m4v webm 3gp vob asf f4v ogv divx".split(" ");
-  /* 迅雷「新建下载任务」窗口默认不勾选这些扩展名 */
-  var NAS_UNCHECKED_EXT = ["txt", "url", "nfo", "lnk"];
-  var NAS_MIN_VIDEO_RATIO = 0.45;
-  var NAS_SMALL_ALL_BYTES = 50 * 1024 * 1024;
-  var NAS_SMALL_VIDEO_RATIO = 0.1;
-  var NAS_SESSION_MS = 10 * 60 * 1000;
-  var nasSession = null;
-
-  function nasError(message, kind) {
-    var err = new Error(message);
-    err.kind = kind || "";
-    return err;
-  }
-
-  function nasGetCfg() {
-    var raw = "";
-    var cfg = {};
-    try {
-      if (typeof GM_getValue === "function") raw = GM_getValue(NAS_CFG_KEY, "");
-    } catch (e) {}
-    if (!raw) {
-      try {
-        raw = window.localStorage.getItem("via-missav-" + NAS_CFG_KEY) || "";
-      } catch (e2) {}
-    }
-    try {
-      cfg = (typeof raw === "string" ? JSON.parse(raw || "{}") : raw) || {};
-    } catch (e3) {
-      cfg = {};
-    }
-    return { ip: cfg.ip || "", user: cfg.user || "", pass: cfg.pass || "" };
-  }
-
-  function nasSaveCfg(cfg) {
-    var raw = JSON.stringify({ ip: cfg.ip || "", user: cfg.user || "", pass: cfg.pass || "" });
-    try {
-      if (typeof GM_setValue === "function") GM_setValue(NAS_CFG_KEY, raw);
-    } catch (e) {}
-    try {
-      window.localStorage.setItem("via-missav-" + NAS_CFG_KEY, raw);
-    } catch (e2) {}
-    nasSession = null;
-  }
-
-  function nasBase(ip) {
-    var host = String(ip || "").trim();
-    if (host.indexOf(":") !== -1 && host.charAt(0) !== "[") host = "[" + host + "]";
-    return "http://" + host + ":" + NAS_PORT + NAS_PATH;
-  }
-
-  function nasAuth(cfg) {
-    return "Basic " + window.btoa(unescape(encodeURIComponent(cfg.user + ":" + cfg.pass)));
-  }
-
-  function nasHttp(method, url, headers, body, timeout) {
-    return new Promise(function (resolve, reject) {
-      var gm = null;
-      var host = url.split("/")[2] || url;
-      if (typeof GM_xmlhttpRequest === "function") gm = GM_xmlhttpRequest;
-      else if (typeof GM !== "undefined" && GM && typeof GM.xmlHttpRequest === "function") gm = GM.xmlHttpRequest;
-      if (!gm) {
-        reject(nasError("当前浏览器的脚本不支持跨域请求（GM_xmlhttpRequest），无法连接 NAS"));
-        return;
-      }
-      try {
-        gm({
-          method: method,
-          url: url,
-          headers: headers || {},
-          data: body || undefined,
-          timeout: timeout || 15000,
-          anonymous: true,
-          onload: function (r) {
-            resolve({ status: r.status, text: r.responseText || "" });
-          },
-          onerror: function (r) {
-            /* Via 对 401 等非 2xx 也会回调 onerror，此时 NAS 其实已经连上：按响应处理，让上层判断账号错误 */
-            if (r && r.status) {
-              resolve({ status: r.status, text: r.responseText || "" });
-              return;
-            }
-            reject(nasError("无法连接 NAS（" + host + "）", "net"));
-          },
-          ontimeout: function () {
-            reject(nasError("连接 NAS 超时（" + host + "）", "net"));
-          }
-        });
-      } catch (e) {
-        reject(nasError(String((e && e.message) || e)));
-      }
-    });
-  }
-
-  function nasApi(cfg, s, method, path, body) {
-    var url = nasBase(cfg.ip) + path + (path.indexOf("?") === -1 ? "?" : "&") +
-      "pan_auth=" + encodeURIComponent(s.token) + "&device_space=";
-    return nasHttp(
-      method,
-      url,
-      {
-        Authorization: nasAuth(cfg),
-        "pan-auth": s.token,
-        "Device-Space": "",
-        "Content-Type": "application/json"
-      },
-      body ? JSON.stringify(body) : null,
-      20000
-    ).then(function (r) {
-      var data = null;
-      try {
-        data = JSON.parse(r.text);
-      } catch (e) {}
-      if (r.status === 401) throw nasError("NAS 迅雷账号或密码错误（HTTP 401）", "auth");
-      if (r.status < 200 || r.status >= 300 || !data) {
-        throw nasError((data && (data.error_description || data.error)) || "NAS 迅雷接口返回 HTTP " + r.status);
-      }
-      return data;
-    });
-  }
-
-  function nasProbe(ip) {
-    var started = Date.now();
-    return nasHttp("GET", nasBase(ip), {}, null, 2500).then(
-      function () {
-        return { ip: ip, ok: true, ms: Date.now() - started };
-      },
-      function () {
-        return { ip: ip, ok: false, ms: 0 };
-      }
-    );
-  }
-
-  /* 并发探测候选 IP，挑延迟最低且连得上的 */
-  function nasDetect() {
-    return Promise.all(NAS_IPS.map(nasProbe)).then(function (results) {
-      var ok = results.filter(function (r) {
-        return r.ok;
-      }).sort(function (a, b) {
-        return a.ms - b.ms;
-      });
-      return { best: ok.length ? ok[0].ip : "", results: results };
-    });
-  }
-
-  function nasDetectText(results) {
-    return results.map(function (r) {
-      return r.ip + (r.ok ? "  " + r.ms + "ms" : "  不通");
-    }).join("\n");
-  }
-
-  /* 令牌写在迅雷首页的 uiauth() 里；设备 id 来自 device/info/watch；下载目录必须是「迅雷测试」 */
-  function nasOpen(cfg) {
-    var key = cfg.ip + "|" + cfg.user + "|" + cfg.pass;
-    var s;
-    if (nasSession && nasSession.key === key && Date.now() - nasSession.at < NAS_SESSION_MS) {
-      return Promise.resolve(nasSession);
-    }
-    s = { key: key, at: Date.now(), token: "", target: "", folder: null };
-    return nasHttp("GET", nasBase(cfg.ip), { Authorization: nasAuth(cfg) }, null, 10000)
-      .then(function (r) {
-        var m;
-        if (r.status === 401) throw nasError("NAS 迅雷账号或密码错误（HTTP 401）", "auth");
-        m = /uiauth\(value\)\s*\{\s*return\s*"([^"]+)"/.exec(r.text || "");
-        if (!m) throw nasError("没有在 NAS 迅雷页面里找到接口令牌（HTTP " + r.status + "）");
-        s.token = m[1];
-        return nasApi(cfg, s, "POST", "device/info/watch", {});
-      })
-      .then(function (info) {
-        s.target = (info && info.target) || "";
-        if (!s.target) throw nasError("NAS 迅雷没有返回设备信息，可能还没有登录迅雷账号");
-        return nasApi(
-          cfg,
-          s,
-          "GET",
-          "drive/v1/files?space=" + encodeURIComponent(s.target) + "&limit=200&parent_id=&filters=" +
-            encodeURIComponent(JSON.stringify({ kind: { eq: "drive#folder" } }))
-        );
-      })
-      .then(function (data) {
-        var files = (data && data.files) || [];
-        var i;
-        for (i = 0; i < files.length; i++) {
-          if (files[i].name === NAS_FOLDER) {
-            s.folder = {
-              id: files[i].id,
-              path: (files[i].params && files[i].params.RealPath) || "/" + NAS_FOLDER + "/"
-            };
-            break;
-          }
-        }
-        if (!s.folder) throw nasError("NAS 迅雷里没有「" + NAS_FOLDER + "」下载目录，已停止");
-        nasSession = s;
-        return s;
-      });
-  }
-
-  function nasHash(magnet) {
-    var m = /btih:([0-9a-z]+)/i.exec(magnet || "");
-    var alphabet = "abcdefghijklmnopqrstuvwxyz234567";
-    var bits = "";
-    var hex = "";
-    var v;
-    var i;
-    if (!m) return "";
-    v = m[1].toLowerCase();
-    if (/^[0-9a-f]{40}$/.test(v)) return v;
-    if (!/^[a-z2-7]{32}$/.test(v)) return "";
-    for (i = 0; i < 32; i++) bits += ("00000" + alphabet.indexOf(v.charAt(i)).toString(2)).slice(-5);
-    for (i = 0; i < 160; i += 4) hex += parseInt(bits.substr(i, 4), 2).toString(16);
-    return hex;
-  }
-
-  function nasFindTask(cfg, s, hash) {
-    var filters = JSON.stringify({
-      phase: { in: "PHASE_TYPE_PENDING,PHASE_TYPE_RUNNING,PHASE_TYPE_PAUSED,PHASE_TYPE_ERROR,PHASE_TYPE_COMPLETE" },
-      type: { in: "user#download-url,user#download" }
-    });
-    function page(token, n) {
-      return nasApi(
-        cfg,
-        s,
-        "GET",
-        "drive/v1/tasks?space=" + encodeURIComponent(s.target) + "&limit=100&page_token=" +
-          encodeURIComponent(token) + "&filters=" + encodeURIComponent(filters)
-      ).then(function (data) {
-        var tasks = (data && data.tasks) || [];
-        var i;
-        var p;
-        var h;
-        for (i = 0; i < tasks.length; i++) {
-          p = tasks[i].params || {};
-          h = String(p.info_hash || "").toLowerCase() || nasHash(p.url);
-          if (h && h === hash) return tasks[i];
-        }
-        if (data && data.next_page_token && n < 10) return page(data.next_page_token, n + 1);
-        return null;
-      });
-    }
-    return page("", 0);
-  }
-
-  function nasTaskProgress(task) {
-    if (task.phase === "PHASE_TYPE_COMPLETE") return "已完成";
-    if (task.phase === "PHASE_TYPE_PAUSED") return "已暂停 " + (task.progress || 0) + "%";
-    if (task.phase === "PHASE_TYPE_ERROR") return "出错（" + (task.message || "未知") + "）";
-    return (task.progress || 0) + "%";
-  }
-
-  /* 根目录的子文件超过一页时，按 list_id 继续拉取 */
-  function nasFillDir(cfg, s, listId, node, n) {
-    var token = node.dir && node.dir.next_page_token;
-    if (!token || n > 50) return Promise.resolve();
-    return nasApi(cfg, s, "GET", "drive/v1/resource/list/" + listId + "?page_token=" + encodeURIComponent(token)).then(
-      function (d) {
-        var list = (d && d.list) || {};
-        node.dir.resources = (node.dir.resources || []).concat(list.resources || []);
-        node.dir.next_page_token = list.next_page_token || "";
-        return nasFillDir(cfg, s, listId, node, n + 1);
-      }
-    );
-  }
-
-  function nasResource(cfg, s, magnet) {
-    return nasApi(cfg, s, "POST", "drive/v1/resource/list", { urls: magnet }).then(function (data) {
-      var root = data && data.list && data.list.resources && data.list.resources[0];
-      if (!root) throw nasError("NAS 迅雷解析不出这个磁力（可能没有种子源）");
-      return nasFillDir(cfg, s, data.list_id, root, 0).then(function () {
-        return root;
-      });
-    });
-  }
-
-  function nasExt(name) {
-    var m = /\.([A-Za-z0-9]+)$/.exec(name || "");
-    return m ? m[1].toLowerCase() : "";
-  }
-
-  function nasLeaves(node, out) {
-    var kids;
-    var i;
-    if (node.is_dir) {
-      kids = (node.dir && node.dir.resources) || [];
-      for (i = 0; i < kids.length; i++) nasLeaves(kids[i], out);
-      return out;
-    }
-    out.push({
-      name: node.name || "",
-      index: node.file_index || 0,
-      bytes: Number(node.file_size) || 0,
-      ext: nasExt(node.name)
-    });
-    return out;
-  }
-
-  function nasBytes(n) {
-    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
-    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
-    return Math.max(1, Math.round(n / 1024)) + " KB";
-  }
-
-  function nasSum(list) {
-    return list.reduce(function (sum, l) {
-      return sum + l.bytes;
-    }, 0);
-  }
-
-  /*
-   * 只下载视频：只看迅雷默认勾选的文件；视频体积不足默认勾选总大小的 45% 则不下载；
-   * 视频都小于 50MB 时下载默认勾选的全部文件；否则排除非视频和不足最大视频 10% 的广告小片。
-   */
-  function nasPick(root) {
-    var leaves = nasLeaves(root, []);
-    var checked = leaves.filter(function (l) {
-      return NAS_UNCHECKED_EXT.indexOf(l.ext) === -1;
-    });
-    var videos = checked.filter(function (l) {
-      return NAS_VIDEO_EXT.indexOf(l.ext) !== -1;
-    });
-    var total = nasSum(checked);
-    var videoBytes = nasSum(videos);
-    var ratio = total > 0 ? videoBytes / total : 0;
-    var maxVideo;
-    var keep;
-    if (root.is_dir && root.file_count && leaves.length < root.file_count) {
-      return { error: "文件列表不完整（读到 " + leaves.length + " / " + root.file_count + " 个），已停止（未下载）" };
-    }
-    if (!videos.length) return { skip: "默认勾选的文件里没有视频" };
-    if (ratio < NAS_MIN_VIDEO_RATIO) {
-      return {
-        skip: "视频 " + nasBytes(videoBytes) + "，仅占默认勾选总大小 " + nasBytes(total) + " 的 " +
-          (ratio * 100).toFixed(1) + "%（要求 ≥ " + Math.round(NAS_MIN_VIDEO_RATIO * 100) + "%）"
-      };
-    }
-    maxVideo = Math.max.apply(null, videos.map(function (v) {
-      return v.bytes;
-    }));
-    if (maxVideo < NAS_SMALL_ALL_BYTES) {
-      return { keep: checked, all: true, total: leaves.length, line: "视频都小于 50MB，已下载默认勾选的全部 " + checked.length + " 个文件" };
-    }
-    keep = videos.filter(function (v) {
-      return v.bytes >= maxVideo * NAS_SMALL_VIDEO_RATIO;
-    });
-    return {
-      keep: keep,
-      total: leaves.length,
-      line: "仅下载视频 " + keep.length + " 个（" + nasBytes(nasSum(keep)) + "，占默认勾选 " + (ratio * 100).toFixed(1) + "%）" +
-        (checked.length - keep.length ? "，已排除 " + (checked.length - keep.length) + " 个非视频或小广告片" : "")
-    };
-  }
-
-  function nasCreate(cfg, s, magnet, root, pick) {
-    var name = String(root.name || "").replace(/[\r\n]+/g, "").trim() || "unnamed";
-    var body = {
-      type: "user#download-url",
-      name: name,
-      file_name: name,
-      file_size: String(nasSum(pick.keep)),
-      space: s.target,
-      params: {
-        target: s.target,
-        url: magnet,
-        total_file_count: String(root.file_count || pick.total || 1),
-        parent_folder_id: s.folder.id,
-        parent_folder_path: s.folder.path,
-        sub_file_index: pick.keep.map(function (l) {
-          return l.index;
-        }).join(","),
-        mime_type: "",
-        file_id: ""
-      }
-    };
-    if (!root.is_dir) delete body.params.sub_file_index;
-    return nasApi(cfg, s, "POST", "drive/v1/task", body).then(function (data) {
-      if (data && data.task) return data.task;
-      if (data && data.error === "task_daily_create_limit") throw nasError("今天的迅雷免费下载任务数已用完");
-      throw nasError((data && (data.error_description || data.error)) || "NAS 迅雷没有创建任务");
-    });
-  }
-
-  /* 返回 {status: ok|exists|skipped, message, task} */
-  function nasSubmit(cfg, magnet) {
-    var hash = nasHash(magnet);
-    var s;
-    var root;
-    var pick;
-    if (!hash) return Promise.reject(nasError("磁力链接里没有 btih 哈希"));
-    return nasOpen(cfg)
-      .then(function (session) {
-        s = session;
-        return nasFindTask(cfg, s, hash);
-      })
-      .then(function (task) {
-        if (task) return { status: "exists", task: task, message: "已有该任务：" + task.name + "，当前进度 " + nasTaskProgress(task) };
-        return nasResource(cfg, s, magnet).then(function (r) {
-          root = r;
-          pick = nasPick(root);
-          if (pick.error) throw nasError(pick.error);
-          if (pick.skip) return { status: "skipped", message: "已跳过，未下载\n" + pick.skip };
-          return nasCreate(cfg, s, magnet, root, pick).then(function (created) {
-            return { status: "ok", task: created, message: "NAS迅雷正在下载\n" + pick.line };
-          });
-        });
-      })
-      .catch(function (err) {
-        if (err && err.kind === "auth") nasSession = null;
-        throw err;
-      });
-  }
-
-  function nasSetBusy(btn, busy) {
-    window.clearInterval(btn._nasTick);
-    if (busy) {
-      var since = Date.now();
-      btn.disabled = true;
-      btn.setAttribute("data-state", "loading");
-      btn._nasTick = window.setInterval(function () {
-        btn.textContent = "等待 NAS 响应… " + ((Date.now() - since) / 1000).toFixed(1) + "s";
-      }, 100);
-      btn.textContent = "等待 NAS 响应… 0.0s";
+  function nasSettings() {
+    if (window.NasXunleiButton && typeof NasXunleiButton.openSettings === "function") {
+      NasXunleiButton.openSettings();
       return;
     }
-    btn.disabled = false;
-    btn.removeAttribute("data-state");
-    btn.textContent = NAS_BTN_TEXT;
-  }
-
-  function nasClick(btn, magnet) {
-    var cfg = nasGetCfg();
-    var started = Date.now();
-    var ready;
-    if (btn.disabled) return;
-    if (!cfg.user || !cfg.pass) {
-      toast("请先设置 NAS 迅雷的账号和密码", true);
-      nasSettings();
-      return;
-    }
-    nasSetBusy(btn, true);
-    if (cfg.ip) {
-      ready = Promise.resolve(cfg);
-    } else {
-      ready = nasDetect().then(function (d) {
-        if (!d.best) {
-          throw nasError("没有检测到可连通的 NAS（已尝试 " + NAS_IPS.join("、") + "），请长按按钮手动设置 IP\n" + nasDetectText(d.results));
-        }
-        cfg.ip = d.best;
-        nasSaveCfg(cfg);
-        return cfg;
-      });
-    }
-    ready
-      .then(function (c) {
-        return nasSubmit(c, magnet);
-      })
-      .then(function (res) {
-        var secs = ((Date.now() - started) / 1000).toFixed(1);
-        nasSetBusy(btn, false);
-        if (res.status === "ok") {
-          btn.setAttribute("data-state", "ok");
-          btn.textContent = "NAS迅雷正在下载 · " + secs + "s";
-          toast(res.message + "\n用时 " + secs + " 秒", false, 6000);
-        } else if (res.status === "exists") {
-          btn.setAttribute("data-state", "ok");
-          btn.textContent = "已在 NAS 迅雷中";
-          toast(res.message, false, 6000);
-        } else {
-          toast(res.message, true, 8000);
-        }
-      })
-      .catch(function (err) {
-        nasSetBusy(btn, false);
-        toast("NAS下载失败\n" + ((err && err.message) || err), true, 9000);
-        if (err && err.kind === "auth") nasSettings();
-      });
+    toast("NAS 下载库没有加载。请安装发布页里的 missav.user.js", true);
   }
 
   function nasButton(magnet) {
-    var btn = document.createElement("button");
-    var pressTimer = 0;
-    var longPressed = false;
-    btn.type = "button";
-    btn.className = "via-nasxl-btn";
-    btn.textContent = NAS_BTN_TEXT;
-    btn.title = "点击：下载到 NAS 迅雷；长按：设置";
-    function endPress() {
-      window.clearTimeout(pressTimer);
-    }
-    btn.addEventListener("touchstart", function () {
-      longPressed = false;
-      endPress();
-      pressTimer = window.setTimeout(function () {
-        longPressed = true;
-        nasSettings();
-      }, 650);
-    }, { passive: true });
-    btn.addEventListener("touchend", endPress);
-    btn.addEventListener("touchmove", endPress);
-    btn.addEventListener("touchcancel", endPress);
-    btn.addEventListener("contextmenu", function (event) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!longPressed) nasSettings();
-    });
-    btn.addEventListener("click", function (event) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (longPressed) {
-        longPressed = false;
-        return;
-      }
-      nasClick(btn, typeof magnet === "function" ? magnet() : magnet);
-    });
-    return btn;
-  }
-
-  function nasSettings() {
-    var cfg = nasGetCfg();
-    var wrap;
-    var box;
-    var forceSave = false;
-    if (document.getElementById("via-nasxl-dialog")) return;
-    ensureStyles();
-    wrap = document.createElement("div");
-    wrap.id = "via-nasxl-dialog";
-    wrap.setAttribute("data-via-missav-keep", "1");
-    box = document.createElement("div");
-    box.className = "via-nasxl-box";
-    box.innerHTML =
-      '<div class="via-nasxl-title">NAS 迅雷设置</div>' +
-      '<label class="via-nasxl-label">NAS IP</label>' +
-      '<div class="via-nasxl-row"><input class="via-nasxl-input" data-f="ip" placeholder="留空则自动检测延迟最低的 IP" autocomplete="off">' +
-      '<button type="button" class="via-nasxl-dbtn" data-a="detect">检测</button></div>' +
-      '<div class="via-nasxl-hint" data-r="detect"></div>' +
-      '<label class="via-nasxl-label">账号</label>' +
-      '<input class="via-nasxl-input" data-f="user" autocomplete="off">' +
-      '<label class="via-nasxl-label">密码</label>' +
-      '<input class="via-nasxl-input" data-f="pass" type="password" autocomplete="new-password">' +
-      '<div class="via-nasxl-hint" data-r="verify"></div>' +
-      '<div class="via-nasxl-actions"><button type="button" class="via-nasxl-dbtn" data-a="cancel">取消</button>' +
-      '<button type="button" class="via-nasxl-dbtn is-primary" data-a="save">验证并保存</button></div>';
-    wrap.appendChild(box);
-    (document.body || document.documentElement).appendChild(wrap);
-
-    function field(name) {
-      return box.querySelector('[data-f="' + name + '"]');
-    }
-    function hint(name) {
-      return box.querySelector('[data-r="' + name + '"]');
-    }
-    function close() {
-      if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
-    }
-    function detect() {
-      hint("detect").textContent = "检测中…";
-      return nasDetect().then(function (d) {
-        hint("detect").textContent = nasDetectText(d.results);
-        if (d.best) field("ip").value = d.best;
-        return d.best;
-      });
-    }
-    field("ip").value = cfg.ip;
-    field("user").value = cfg.user;
-    field("pass").value = cfg.pass;
-
-    wrap.addEventListener("click", function (event) {
-      var action = event.target && event.target.getAttribute ? event.target.getAttribute("data-a") : "";
-      var saveBtn = box.querySelector('[data-a="save"]');
-      var next;
-      event.stopPropagation();
-      if (event.target === wrap) {
-        close();
-        return;
-      }
-      if (!action) return;
-      event.preventDefault();
-      if (action === "cancel") {
-        close();
-        return;
-      }
-      if (action === "detect") {
-        detect();
-        return;
-      }
-      next = { ip: field("ip").value.trim(), user: field("user").value.trim(), pass: field("pass").value };
-      if (forceSave) {
-        nasSaveCfg(next);
-        close();
-        toast("NAS 设置已保存：" + (next.ip || "未设置 IP"));
-        return;
-      }
-      saveBtn.disabled = true;
-      (next.ip ? Promise.resolve(next.ip) : detect())
-        .then(function (ip) {
-          if (!ip) throw nasError("没有检测到可连通的 NAS，请手动填写 IP");
-          next.ip = ip;
-          hint("verify").textContent = "验证账号中…";
-          nasSession = null;
-          return nasOpen(next);
-        })
-        .then(function () {
-          nasSaveCfg(next);
-          close();
-          toast("NAS 设置已保存：" + next.ip);
-        })
-        .catch(function (err) {
-          hint("verify").textContent = "验证失败：" + ((err && err.message) || err) + "。再次点击将仍然保存。";
-          saveBtn.textContent = "仍然保存";
-          saveBtn.disabled = false;
-          forceSave = true;
-        });
-    });
+    var button;
+    if (!window.NasXunleiButton) return document.createElement("span");
+    button = new window.NasXunleiButton({
+      name: "Download To Nas",
+      color: "#eceff4",
+      size: {
+        minHeight: "30px",
+        fontSize: "10px",
+        padding: "0 10px",
+        margin: "0",
+        flex: "none",
+        whiteSpace: "nowrap"
+      },
+      downloadLink: typeof magnet === "function" ? magnet : function () { return magnet; }
+    }).mount();
+    return button || document.createElement("span");
   }
 
   function parentGap(el) {
@@ -4840,7 +4344,11 @@
         toast("没有找到番号", true);
         return;
       }
-      openExternal(btsowUrl(data.code));
+      if (btn.getAttribute("data-busy") === "1") return;
+      btn.setAttribute("data-busy", "1");
+      openBtsowSearch(data.code, function () {
+        btn.removeAttribute("data-busy");
+      });
     });
     return btn;
   }
@@ -5495,745 +5003,20 @@
     tick();
   }
 
-  /* ================= BTSOW 页面（整合自 bts_web_tool） =================
-   * 性冷淡排版 + 搜索结果“复制”磁力 + 详情页“Download To Nas”。
-   * NAS 按钮直接复用上面的 NAS 迅雷接口与设置面板，账号配置与 MissAV 页面共用。 */
-
-  var BTSOW_CSS = `
-html.btsow-cold {
-  background: #f3f2ee !important;
-  color-scheme: light;
-}
-html.btsow-cold body {
-  background: #f3f2ee !important;
-  color: #1c1b19 !important;
-  font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei UI", sans-serif !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.01em;
-}
-html.btsow-cold ::selection {
-  background: #1c1b19;
-  color: #f3f2ee;
-}
-
-html.btsow-cold .q-header,
-html.btsow-cold .q-header.bg-grey-9,
-html.btsow-cold .q-header.toolbar-bg,
-html.btsow-cold .q-header.glossy {
-  background: #f3f2ee !important;
-  color: #1c1b19 !important;
-  box-shadow: none !important;
-  border-bottom: 1px solid #1c1b19;
-}
-html.btsow-cold .q-header.glossy::before,
-html.btsow-cold .q-header.glossy::after,
-html.btsow-cold .q-layout__shadow {
-  display: none !important;
-  background: none !important;
-}
-html.btsow-cold .q-header .q-toolbar {
-  min-height: 58px !important;
-  color: #1c1b19 !important;
-  padding-top: 0 !important;
-  padding-bottom: 0 !important;
-}
-html.btsow-cold .q-header .text-white,
-html.btsow-cold .q-header .q-toolbar__title {
-  color: #1c1b19 !important;
-}
-html.btsow-cold .q-header img {
-  height: 16px !important;
-  width: auto !important;
-  filter: grayscale(1) contrast(1.15);
-  opacity: 0.8;
-}
-html.btsow-cold .q-toolbar__title {
-  font-family: "Palatino Linotype", "Songti SC", "STSong", "PMingLiU", serif !important;
-  font-size: 15px !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.34em !important;
-  line-height: 1 !important;
-  min-width: 0 !important;
-  padding-left: 10px !important;
-}
-html.btsow-cold .material-icons,
-html.btsow-cold .q-icon {
-  font-family: "Material Icons" !important;
-  font-weight: normal !important;
-  font-style: normal !important;
-  letter-spacing: normal !important;
-  text-transform: none !important;
-  line-height: 1 !important;
-}
-html.btsow-cold .q-header .q-toolbar.q-container,
-html.btsow-cold .q-page-container.q-container {
-  max-width: none !important;
-  width: 100% !important;
-  margin-left: 0 !important;
-  margin-right: 0 !important;
-  padding-left: clamp(32px, 2.8vw, 56px) !important;
-  padding-right: clamp(32px, 2.8vw, 56px) !important;
-  box-sizing: border-box;
-}
-html.btsow-cold .q-header .q-toolbar > a {
-  flex: none;
-}
-html.btsow-cold .q-header .q-btn-toggle {
-  flex: none;
-  margin-left: 32px !important;
-}
-html.btsow-cold .q-page-container {
-  background: transparent !important;
-  padding-top: 58px !important;
-}
-
-html.btsow-cold .YL__toolbar-input-container {
-  align-items: center;
-  flex: 1 1 auto !important;
-  width: auto !important;
-  max-width: none !important;
-  border-bottom: 1px solid #1c1b19;
-  margin-right: 0 !important;
-  padding-right: 0 !important;
-  min-width: 0;
-}
-html.btsow-cold .YL__toolbar-input-container .q-field,
-html.btsow-cold .YL__toolbar-input-container .q-field__control,
-html.btsow-cold .YL__toolbar-input-container .bg-white {
-  background: transparent !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-html.btsow-cold .YL__toolbar-input-container .q-field__control::before,
-html.btsow-cold .YL__toolbar-input-container .q-field__control::after {
-  border: none !important;
-}
-html.btsow-cold .YL__toolbar-input-container .q-field__native {
-  color: #1c1b19 !important;
-  font-size: 13px !important;
-  letter-spacing: 0.04em;
-  padding-top: 6px !important;
-  padding-bottom: 6px !important;
-}
-html.btsow-cold .YL__toolbar-input-container .q-field__native::placeholder {
-  color: #a39e94 !important;
-  letter-spacing: 0.12em;
-}
-html.btsow-cold .YL__toolbar-input-container .q-btn,
-html.btsow-cold .YL__toolbar-input-container .q-btn.bg-grey-3 {
-  background: transparent !important;
-  color: #1c1b19 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  min-width: 36px;
-}
-html.btsow-cold .YL__toolbar-input-container .q-icon {
-  color: #1c1b19 !important;
-  font-size: 18px !important;
-}
-
-html.btsow-cold .q-btn-toggle {
-  background: transparent !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
-}
-html.btsow-cold .q-btn-toggle .q-btn {
-  background: transparent !important;
-  color: #8d897f !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  min-height: 58px;
-}
-html.btsow-cold .q-btn-toggle .q-btn .block {
-  color: inherit !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.16em;
-  font-size: 11px !important;
-  text-transform: uppercase;
-}
-html.btsow-cold .q-btn-toggle .q-btn .q-icon {
-  color: inherit !important;
-  font-size: 16px !important;
-}
-html.btsow-cold .q-btn-toggle .q-btn[aria-pressed="true"] {
-  color: #1c1b19 !important;
-  box-shadow: inset 0 -1px 0 #1c1b19 !important;
-}
-html.btsow-cold .q-focus-helper {
-  opacity: 0 !important;
-}
-html.btsow-cold .q-btn:focus-visible,
-html.btsow-cold a:focus-visible,
-html.btsow-cold input:focus-visible,
-html.btsow-cold textarea:focus-visible {
-  outline: 1px solid #1c1b19;
-  outline-offset: 2px;
-}
-
-html.btsow-cold iframe,
-html.btsow-cold .tags-recommendation-ad-grid,
-html.btsow-cold .upload-container > div:has(iframe),
-html.btsow-cold .row:has(iframe),
-html.btsow-cold .q-px-md:has(iframe),
-html.btsow-cold .q-pb-md:has(iframe) {
-  display: none !important;
-}
-
-html.btsow-cold .q-page-container > .tags-box,
-html.btsow-cold .detail .tags-box {
-  padding: 22px 8px 4px !important;
-  margin: 0 !important;
-  line-height: 2.15 !important;
-  font-size: 13px !important;
-  word-break: break-word;
-}
-html.btsow-cold .tags-box .ln {
-  display: none !important;
-}
-html.btsow-cold .tags-box a.tag,
-html.btsow-cold .tags-box a.tag.t1,
-html.btsow-cold .tags-box a.tag.t2,
-html.btsow-cold .tags-box a.tag.t3,
-html.btsow-cold .tags-box a.tag.t4,
-html.btsow-cold .tags-box a.tag.t5,
-html.btsow-cold .tags-box a.tag.t6,
-html.btsow-cold .tags-box a.tag.t7,
-html.btsow-cold .tags-box a.tag.t8,
-html.btsow-cold .tags-box a.tag.t9 {
-  display: inline !important;
-  background: transparent !important;
-  color: #6f6b63 !important;
-  border: none !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  text-shadow: none !important;
-  font-weight: 400 !important;
-  font-size: 13px !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  text-decoration: none !important;
-}
-html.btsow-cold .tags-box > a.tag + a.tag::before {
-  content: "·";
-  display: inline-block;
-  margin: 0 0.72em;
-  color: #c8c3b8 !important;
-  font-weight: 400;
-  pointer-events: none;
-}
-html.btsow-cold .tags-box a.tag:hover,
-html.btsow-cold .tags-box a.router-link-active {
-  color: #1c1b19 !important;
-}
-html.btsow-cold .tags-box a.router-link-active {
-  box-shadow: inset 0 -1px 0 #1c1b19;
-}
-
-html.btsow-cold .data-list {
-  padding-top: 8px;
-}
-html.btsow-cold .data-list .data-row {
-  align-items: baseline !important;
-  background: transparent !important;
-  border: none !important;
-  border-bottom: 1px solid #e3e0d8 !important;
-  margin: 0 !important;
-  padding: 15px 0 !important;
-}
-html.btsow-cold .data-list:not(.detail) > .data-row,
-html.btsow-cold .data-list:not(.detail) .q-infinite-scroll > .data-row {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 6.5rem 8.75rem;
-  column-gap: 2.5rem;
-}
-html.btsow-cold .data-list:not(.detail) .data-row > div {
-  width: auto !important;
-  max-width: none !important;
-  flex: none !important;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-}
-html.btsow-cold .detail.data-list > .data-row:has(.value) {
-  display: grid !important;
-  grid-template-columns: 10rem minmax(0, 1fr);
-  column-gap: 1.75rem;
-}
-html.btsow-cold .detail.data-list > .data-row:not(:has(.value)) {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 8.75rem;
-  column-gap: 2.5rem;
-}
-html.btsow-cold .detail.data-list > .data-row > div {
-  width: auto !important;
-  max-width: none !important;
-  flex: none !important;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-}
-html.btsow-cold .data-list .data-row:hover {
-  background: rgba(28, 27, 25, 0.035) !important;
-}
-html.btsow-cold .data-list .thead,
-html.btsow-cold .data-list .thead:hover {
-  background: transparent !important;
-  border-bottom: 1px solid #1c1b19 !important;
-  padding-top: 18px !important;
-  padding-bottom: 8px !important;
-}
-html.btsow-cold .data-list .field {
-  margin: 0 !important;
-  color: #8d897f !important;
-  font-weight: 400 !important;
-  font-size: 10px !important;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-html.btsow-cold .data-list a,
-html.btsow-cold .data-list a:hover {
-  color: #1c1b19 !important;
-  text-decoration: none !important;
-}
-html.btsow-cold .data-list a.file,
-html.btsow-cold .data-list .file {
-  margin: 0 !important;
-  font-size: 14px !important;
-  line-height: 1.5 !important;
-  font-weight: 400 !important;
-  word-break: break-word;
-}
-html.btsow-cold .data-list em {
-  color: inherit !important;
-  font-style: normal !important;
-  background-image: linear-gradient(#1c1b19, #1c1b19);
-  background-repeat: no-repeat;
-  background-size: 100% 1px;
-  background-position: 0 1.08em;
-}
-html.btsow-cold .data-list .size,
-html.btsow-cold .data-list .date,
-html.btsow-cold .data-list .size-date {
-  color: #8d897f !important;
-  font-weight: 400 !important;
-  font-size: 12px !important;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
-}
-html.btsow-cold .cold-title {
-  display: flex !important;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 14px;
-  row-gap: 4px;
-}
-html.btsow-cold .cold-title > a.file {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-html.btsow-cold .cold-title > .size-date {
-  flex: 1 0 100%;
-}
-html.btsow-cold .cold-copy {
-  appearance: none;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid transparent;
-  color: #8d897f;
-  cursor: pointer;
-  flex: none;
-  font: 400 11px/1 "Avenir Next", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  letter-spacing: 0.2em;
-  margin: 0;
-  padding: 0 0 2px;
-}
-html.btsow-cold .cold-copy:hover,
-html.btsow-cold .cold-copy[data-state="ok"] {
-  color: #1c1b19;
-  border-bottom-color: #1c1b19;
-}
-
-html.btsow-cold main.q-page {
-  max-width: none;
-  width: 100%;
-  margin: 0;
-  padding: 8px 0 64px !important;
-}
-html.btsow-cold main.q-page:not(.flex-center) {
-  min-height: 0 !important;
-  align-items: stretch !important;
-  justify-content: flex-start !important;
-}
-html.btsow-cold main.q-page.flex-center {
-  min-height: calc(100vh - 58px) !important;
-}
-html.btsow-cold .force-break {
-  font-family: "Palatino Linotype", "Songti SC", "STSong", "PMingLiU", serif !important;
-  font-weight: 400 !important;
-  font-size: 14px !important;
-  line-height: 1.45 !important;
-  letter-spacing: 0 !important;
-  color: #1c1b19 !important;
-  text-align: left !important;
-  margin: 20px 0 10px !important;
-  padding: 0 !important;
-}
-html.btsow-cold textarea.magnet-link,
-html.btsow-cold textarea.detail-link {
-  display: block;
-  width: 100% !important;
-  margin: 0;
-  background: transparent !important;
-  color: #3f3d38 !important;
-  border: 1px solid #d5d1c8 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  font-family: "Cascadia Mono", "Sarasa Mono SC", Consolas, "Source Code Pro", ui-monospace, monospace !important;
-  font-size: 12px !important;
-  line-height: 1.55 !important;
-  letter-spacing: 0.01em;
-  padding: 14px 16px !important;
-  resize: vertical;
-}
-html.btsow-cold textarea.magnet-link {
-  height: auto !important;
-  min-height: 4.6em;
-}
-html.btsow-cold textarea.detail-link {
-  height: auto !important;
-  min-height: 3em;
-}
-html.btsow-cold .detail .data-row {
-  padding-top: 12px !important;
-  padding-bottom: 12px !important;
-}
-html.btsow-cold .detail .hash {
-  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace !important;
-  font-size: 12px !important;
-  letter-spacing: 0.04em;
-  color: #1c1b19 !important;
-}
-html.btsow-cold .detail .value {
-  color: #1c1b19 !important;
-  font-size: 14px;
-}
-html.btsow-cold .glyphicon {
-  color: #8d897f !important;
-}
-
-html.btsow-cold .upload-container {
-  align-items: stretch !important;
-  border: none !important;
-  gap: 0 !important;
-  width: min(460px, calc(100vw - 48px)) !important;
-  min-width: 0 !important;
-  padding: 0 !important;
-  background: transparent !important;
-}
-html.btsow-cold .b2m,
-html.btsow-cold .m2b {
-  display: none !important;
-}
-html.btsow-cold .upload-btn,
-html.btsow-cold .upload-btn.bg-light-green-7 {
-  background: transparent !important;
-  color: #1c1b19 !important;
-  border: 1px solid #1c1b19 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  min-height: 46px !important;
-  height: 46px;
-  padding: 0 24px !important;
-  width: 100%;
-  font-size: 12px !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.18em !important;
-  text-transform: uppercase !important;
-}
-html.btsow-cold .upload-btn .block,
-html.btsow-cold .upload-btn .q-btn__content {
-  color: inherit !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.18em;
-}
-html.btsow-cold .upload-btn:hover,
-html.btsow-cold .upload-btn:hover .block,
-html.btsow-cold .upload-btn:hover .q-btn__content {
-  background: #1c1b19 !important;
-  color: #f3f2ee !important;
-}
-
-html.btsow-cold main.q-page .q-gutter-sm {
-  margin-top: 8px !important;
-  justify-content: flex-start !important;
-}
-html.btsow-cold main.q-page .q-btn.bg-primary,
-html.btsow-cold main.q-page .q-btn.bg-secondary,
-html.btsow-cold main.q-page a.q-btn.bg-red,
-html.btsow-cold main.q-page .q-btn.bg-primary .q-btn__content,
-html.btsow-cold main.q-page .q-btn.bg-secondary .q-btn__content,
-html.btsow-cold main.q-page a.q-btn.bg-red .q-btn__content,
-html.btsow-cold main.q-page .q-btn .block,
-html.btsow-cold main.q-page .q-btn .q-icon {
-  background: transparent !important;
-  color: #1c1b19 !important;
-  box-shadow: none !important;
-}
-html.btsow-cold main.q-page .q-btn.bg-primary,
-html.btsow-cold main.q-page .q-btn.bg-secondary,
-html.btsow-cold main.q-page a.q-btn.bg-red {
-  border: 1px solid #1c1b19 !important;
-  border-radius: 0 !important;
-  min-height: 36px;
-  padding: 0 16px !important;
-}
-html.btsow-cold main.q-page .q-btn .block {
-  font-size: 11px !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-html.btsow-cold main.q-page .q-btn--push::before,
-html.btsow-cold main.q-page .q-btn--push::after {
-  display: none !important;
-}
-html.btsow-cold main.q-page .q-btn.bg-primary:hover,
-html.btsow-cold main.q-page .q-btn.bg-secondary:hover,
-html.btsow-cold main.q-page a.q-btn.bg-red:hover {
-  background: #1c1b19 !important;
-}
-html.btsow-cold main.q-page .q-btn.bg-primary:hover .q-btn__content,
-html.btsow-cold main.q-page .q-btn.bg-secondary:hover .q-btn__content,
-html.btsow-cold main.q-page a.q-btn.bg-red:hover .q-btn__content,
-html.btsow-cold main.q-page .q-btn.bg-primary:hover .block,
-html.btsow-cold main.q-page .q-btn.bg-secondary:hover .block,
-html.btsow-cold main.q-page a.q-btn.bg-red:hover .block,
-html.btsow-cold main.q-page .q-btn.bg-primary:hover .q-icon,
-html.btsow-cold main.q-page .q-btn.bg-secondary:hover .q-icon,
-html.btsow-cold main.q-page a.q-btn.bg-red:hover .q-icon {
-  color: #f3f2ee !important;
-}
-
-html.btsow-cold .alert,
-html.btsow-cold .alert-danger {
-  background: transparent !important;
-  color: #1c1b19 !important;
-  border: 1px solid #1c1b19 !important;
-  border-radius: 0 !important;
-  font-weight: 400 !important;
-}
-html.btsow-cold .q-spinner,
-html.btsow-cold .text-primary {
-  color: #1c1b19 !important;
-}
-html.btsow-cold .q-loading-bar {
-  background: #1c1b19 !important;
-}
-html.btsow-cold .q-notification {
-  background: #1c1b19 !important;
-  color: #f3f2ee !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-
-@media (max-width: 720px) {
-  html.btsow-cold .q-header .q-toolbar.q-container,
-  html.btsow-cold .q-page-container.q-container {
-    padding-left: 16px !important;
-    padding-right: 16px !important;
-  }
-  html.btsow-cold .q-toolbar__title {
-    letter-spacing: 0.22em !important;
-    font-size: 14px !important;
-  }
-  html.btsow-cold .q-btn-toggle .q-btn .block {
-    display: none !important;
-  }
-  html.btsow-cold .data-list:not(.detail) > .data-row,
-  html.btsow-cold .data-list:not(.detail) .q-infinite-scroll > .data-row,
-  html.btsow-cold .detail.data-list > .data-row:has(.value),
-  html.btsow-cold .detail.data-list > .data-row:not(:has(.value)) {
-    display: flex !important;
-    grid-template-columns: none;
-    column-gap: 0;
-  }
-  html.btsow-cold .upload-container {
-    min-width: 0;
-    padding: 40px 20px !important;
-  }
-  html.btsow-cold .force-break {
-    font-size: 14px !important;
-  }
-}
-
-/* Via 内置：NAS 按钮沿用性冷淡配色 */
-html.btsow-cold .via-nasxl-btn {
-  color: #1c1b19;
-  border-color: #1c1b19;
-  min-height: 36px;
-  padding: 0 16px;
-  font-size: 11px;
-  letter-spacing: 0.14em;
-}
-html.btsow-cold .via-nasxl-btn:active:not(:disabled) {
-  background: #1c1b19;
-  color: #f3f2ee;
-}
-`;
-
-  function isBtsowHost(host) {
-    return /(^|\.)btsow\.live$/i.test(host || "");
-  }
-
-  function btsowInjectStyle() {
-    var root = document.documentElement;
-    var style;
-    if (!root) return false;
-    root.classList.add("btsow-cold");
-    if (!document.getElementById("btsow-cold-style")) {
-      style = document.createElement("style");
-      style.id = "btsow-cold-style";
-      style.textContent = BTSOW_CSS;
-      (document.head || root).appendChild(style);
+  /* BTSOW 站点只启动共享库的性冷淡界面，不跑 MissAV 的广告和播放器逻辑。 */
+  function usesBtsowPage() {
+    var host = "";
+    try {
+      host = location.hostname || "";
+    } catch (e) {
+      host = "";
     }
-    return true;
+    if (window.BtsowCold && typeof window.BtsowCold.isHost === "function") return window.BtsowCold.isHost(host);
+    return /(^|\.)btsow\.(lat|com|live)$/i.test(host);
   }
 
-  /* 电脑版：a.file 是标题链接；手机版：整行是 a.mobile-row-link，标题在其中的 span.file */
-  function btsowTitle(link) {
-    return link.querySelector(".file") || link;
-  }
-
-  function btsowMagnet(link) {
-    var href = link.getAttribute("href") || "";
-    var match = href.match(/\/magnet\/detail\/([A-Fa-f0-9]{32,40})/);
-    var name;
-    if (!match) return "";
-    name = (btsowTitle(link).textContent || "")
-      .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    return "magnet:?xt=urn:btih:" + match[1] + (name ? "&dn=" + encodeURIComponent(name) : "");
-  }
-
-  function btsowCopy(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text);
-    }
-    return new Promise(function (resolve, reject) {
-      var area = document.createElement("textarea");
-      area.value = text;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.left = "-9999px";
-      document.body.appendChild(area);
-      area.select();
-      try {
-        if (document.execCommand("copy")) resolve();
-        else reject(new Error("copy"));
-      } catch (error) {
-        reject(error);
-      } finally {
-        if (area.parentNode) area.parentNode.removeChild(area);
-      }
-    });
-  }
-
-  /* 详情页：在“Open with BT Client”右侧挂载 NAS 下载按钮 */
-  function btsowNasButton(scope) {
-    var bt;
-    if ((location.pathname || "").indexOf("/magnet/detail/") !== 0) return;
-    bt = (scope || document).querySelector("main.q-page .q-gutter-sm a.q-btn.bg-red");
-    if (!bt || !bt.parentElement || bt.parentElement.querySelector(".via-nasxl-btn")) return;
-    ensureStyles();
-    bt.insertAdjacentElement(
-      "afterend",
-      nasButton(function () {
-        var box = document.querySelector("textarea.magnet-link");
-        return box ? box.value : "";
-      })
-    );
-  }
-
-  function btsowDecorate(scope) {
-    var root = scope || document;
-    btsowNasButton(root);
-    Array.prototype.forEach.call(root.querySelectorAll('a[href*="/magnet/detail/"]'), function (link) {
-      var title = btsowTitle(link);
-      var holder;
-      var button;
-      if (!link.closest(".data-row")) return;
-      if (link.querySelector(".cold-copy") || (title.parentElement && title.parentElement.querySelector(".cold-copy"))) return;
-      holder = title.parentElement;
-      if (holder) holder.classList.add("cold-title");
-      button = document.createElement("button");
-      button.type = "button";
-      button.className = "cold-copy";
-      button.textContent = "复制";
-      button.setAttribute("aria-label", "复制磁力链接");
-      button.addEventListener("click", function (event) {
-        var magnet = btsowMagnet(link);
-        event.preventDefault();
-        event.stopPropagation();
-        if (!magnet) return;
-        btsowCopy(magnet)
-          .then(function () {
-            button.setAttribute("data-state", "ok");
-            button.textContent = "已复制";
-            window.setTimeout(function () {
-              button.setAttribute("data-state", "");
-              button.textContent = "复制";
-            }, 1400);
-          })
-          .catch(function () {
-            button.textContent = "失败";
-            window.setTimeout(function () {
-              button.textContent = "复制";
-            }, 1400);
-          });
-      });
-      title.insertAdjacentElement("afterend", button);
-    });
-  }
-
-  function startBtsow() {
-    var scheduled = false;
-    var waiter;
-    if (window.top !== window) return;
-    if (window.__btsowCold) return;
-    window.__btsowCold = true;
-
-    function schedule() {
-      if (scheduled) return;
-      scheduled = true;
-      /* 不用 requestAnimationFrame：Via 里后台或刚切换的页面 rAF 可能迟迟不触发，导致按钮不出现 */
-      window.setTimeout(function () {
-        scheduled = false;
-        btsowDecorate(document);
-      }, 60);
-    }
-
-    function boot() {
-      if (!btsowInjectStyle()) return;
-      btsowDecorate(document);
-      new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-    }
-
-    if (!btsowInjectStyle()) {
-      waiter = new MutationObserver(function () {
-        if (btsowInjectStyle()) {
-          waiter.disconnect();
-          boot();
-        }
-      });
-      waiter.observe(document, { childList: true, subtree: true });
-    } else if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", boot, { once: true });
-    } else {
-      boot();
-    }
-  }
-
-  if (isBtsowHost(location.hostname)) {
-    startBtsow();
+  if (usesBtsowPage()) {
+    if (typeof window.startBtsow === "function") window.startBtsow();
     return;
   }
 

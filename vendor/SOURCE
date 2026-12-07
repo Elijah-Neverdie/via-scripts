@@ -1,0 +1,8 @@
+# Pin for the two shared libraries copied into this directory.
+# Refresh: scripts/vendor-bts-libs.sh [ref]
+# ref may be a commit, branch, or tag of Elijah-Neverdie/bts_web_tool.
+repo: https://github.com/Elijah-Neverdie/bts_web_tool
+pr: https://github.com/Elijah-Neverdie/bts_web_tool/pull/1
+branch: cursor/shared-btsow-nas-libs-3db9
+commit: e6d20f7220db32bc0de38d2d1fb5bedab890eefe
+files: lib/btsow-cold.lib.js lib/nas-xunlei-button.lib.js
