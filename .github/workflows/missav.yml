@@ -1,0 +1,48 @@
+name: missav
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Bundle and check the Via userscript
+        run: node scripts/check-missav.js
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build dist/missav.user.js
+        run: node scripts/bundle-missav.js
+      - name: Publish the bundled userscript
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/missav.user.js --clobber
+          else
+            gh release create "$tag" dist/missav.user.js \
+              --title "$tag" \
+              --notes "Via 安装包。由 missav.js 和 vendor/ 里的 BTSOW、NAS 库打包而成，不在运行时拉取 GitHub。"
+          fi

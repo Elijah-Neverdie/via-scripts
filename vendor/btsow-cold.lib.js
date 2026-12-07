@@ -1,0 +1,1245 @@
+/*
+ * BTSOW 性冷淡排版、复制磁力、搜索结果 / 详情页 NAS 按钮（可复用库，不是油猴脚本）
+ *
+ * Violentmonkey / Tampermonkey / Via 共用。不要 @require bts_web_tool.user.js。
+ *
+ *   // @require  https://raw.githubusercontent.com/Elijah-Neverdie/bts_web_tool/main/lib/btsow-cold.lib.js
+ *   // @require  https://raw.githubusercontent.com/Elijah-Neverdie/bts_web_tool/main/lib/nas-xunlei-button.lib.js
+ *   // @match    *://btsow.lat/*
+ *   // @match    *://*.btsow.lat/*
+ *   // @match    *://btsow.com/*
+ *   // @match    *://*.btsow.com/*
+ *   // @match    *://btsow.live/*
+ *   // @match    *://*.btsow.live/*
+ *   // @connect  tellme.pw
+ *   // @connect  btsow.lat
+ *   // @connect  btsow.com
+ *   // @connect  btsow.live
+ *   // @connect  *
+ *   // @grant    GM_xmlhttpRequest
+ *   // @grant    GM_getValue
+ *   // @grant    GM_setValue
+ *   // 再加上 nas-xunlei-button.lib.js 头部列出的 NAS 授权。
+ *
+ * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准（当前是 btsow.lat 与 btsow.com）。
+ * 内置兜底还有 btsow.live。可用搜索站必须自己返回 BTSOW 应用（页面里有 bts.min.js），
+ * 跳到 tellme.pw 的只是防走失页，不能拿来打开 /search/番号。
+ *
+ *   startBtsow()
+ *   BtsowCold.start({ mountNas: fn, mountRowNas: fn })
+ *   BtsowCold.isHost(host)
+ *   BtsowCold.refreshOfficialHosts() -> Promise<string[]>
+ *   BtsowCold.resolveAvailableBtsowOrigin({ force, failedOrigin }) -> Promise<string>
+ *   BtsowCold.searchUrl(code) -> Promise<string>
+ *   BtsowCold.invalidateOrigin(origin)
+ *   BtsowCold.magnetFromAnchor(anchor) -> magnet
+ *   resolveAvailableBtsowOrigin(options)
+ *
+ * resolveAvailableBtsowOrigin：
+ *   1. 缓存还在有效期内就直接返回（GM 键 btsow_origin，否则 localStorage via-missav-btsow_origin）。
+ *   2. 否则请求 tellme.pw/btsow，并探测官方列表 + 内置兜底。
+ *   3. 选中当前真的在提供搜索页的源站（跟随跳转时用 finalUrl；别名站会得到跳转后的源站）。
+ *   4. 写回缓存，默认 12 小时。
+ *   5. 调用方发现这个源站失效时再传 { failedOrigin: origin }，会丢掉缓存并重新探测。
+ *
+ * 搜索结果里，Download To Nas 在条目标题左侧，点击直接提交该行磁力，不进入详情页。
+ * mountRowNas(title, getMagnet) 可替换这一按钮；返回 false 表示稍后再试。
+ * mountNas(anchor) 挂详情页「Open with BT Client」右侧的按钮，约定相同。
+ * 不传则在 NasXunleiButton 已加载时使用默认按钮。传 false 关闭对应按钮。
+ */
+(function () {
+  'use strict';
+
+  if (window.BtsowCold && window.startBtsow) return;
+
+  var VERSION = '2.1.0';
+  var PORTAL_URL = 'https://tellme.pw/btsow';
+  var FALLBACK_HOSTS = ['btsow.lat', 'btsow.com', 'btsow.live'];
+  var ORIGIN_KEY = 'btsow_origin';
+  var HOSTS_KEY = 'btsow_official_hosts';
+  var ORIGIN_LS = 'via-missav-btsow_origin';
+  var HOSTS_LS = 'via-missav-btsow_official_hosts';
+  var ORIGIN_TTL = 12 * 60 * 60 * 1000;
+  var HOSTS_TTL = 10 * 60 * 1000;
+  var PROBE_PATH = '/search/btsow';
+  var bootOptions = {};
+  var hostsFlight = null;
+  var resolveFlight = null;
+  var resolveSeq = 0;
+
+  var CSS = [
+"",
+"html.btsow-cold {",
+"  background: #f3f2ee !important;",
+"  color-scheme: light;",
+"}",
+"html.btsow-cold body {",
+"  background: #f3f2ee !important;",
+"  color: #1c1b19 !important;",
+"  font-family: \"Avenir Next\", \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Noto Sans SC\", \"Microsoft YaHei UI\", sans-serif !important;",
+"  font-weight: 400 !important;",
+"  letter-spacing: 0.01em;",
+"}",
+"html.btsow-cold ::selection {",
+"  background: #1c1b19;",
+"  color: #f3f2ee;",
+"}",
+"",
+"html.btsow-cold .q-header,",
+"html.btsow-cold .q-header.bg-grey-9,",
+"html.btsow-cold .q-header.toolbar-bg,",
+"html.btsow-cold .q-header.glossy {",
+"  background: #f3f2ee !important;",
+"  color: #1c1b19 !important;",
+"  box-shadow: none !important;",
+"  border-bottom: 1px solid #1c1b19;",
+"}",
+"html.btsow-cold .q-header.glossy::before,",
+"html.btsow-cold .q-header.glossy::after,",
+"html.btsow-cold .q-layout__shadow {",
+"  display: none !important;",
+"  background: none !important;",
+"}",
+"html.btsow-cold .q-header .q-toolbar {",
+"  min-height: 58px !important;",
+"  color: #1c1b19 !important;",
+"  padding-top: 0 !important;",
+"  padding-bottom: 0 !important;",
+"}",
+"html.btsow-cold .q-header .text-white,",
+"html.btsow-cold .q-header .q-toolbar__title {",
+"  color: #1c1b19 !important;",
+"}",
+"html.btsow-cold .q-header img {",
+"  height: 16px !important;",
+"  width: auto !important;",
+"  filter: grayscale(1) contrast(1.15);",
+"  opacity: 0.8;",
+"}",
+"html.btsow-cold .q-toolbar__title {",
+"  font-family: \"Palatino Linotype\", \"Songti SC\", \"STSong\", \"PMingLiU\", serif !important;",
+"  font-size: 15px !important;",
+"  font-weight: 400 !important;",
+"  letter-spacing: 0.34em !important;",
+"  line-height: 1 !important;",
+"  min-width: 0 !important;",
+"  padding-left: 10px !important;",
+"}",
+"html.btsow-cold .material-icons,",
+"html.btsow-cold .q-icon {",
+"  font-family: \"Material Icons\" !important;",
+"  font-weight: normal !important;",
+"  font-style: normal !important;",
+"  letter-spacing: normal !important;",
+"  text-transform: none !important;",
+"  line-height: 1 !important;",
+"}",
+"html.btsow-cold .q-header .q-toolbar.q-container,",
+"html.btsow-cold .q-page-container.q-container {",
+"  max-width: none !important;",
+"  width: 100% !important;",
+"  margin-left: 0 !important;",
+"  margin-right: 0 !important;",
+"  padding-left: clamp(32px, 2.8vw, 56px) !important;",
+"  padding-right: clamp(32px, 2.8vw, 56px) !important;",
+"  box-sizing: border-box;",
+"}",
+"html.btsow-cold .q-header .q-toolbar > a {",
+"  flex: none;",
+"}",
+"html.btsow-cold .q-header .q-btn-toggle {",
+"  flex: none;",
+"  margin-left: 32px !important;",
+"}",
+"html.btsow-cold .q-page-container {",
+"  background: transparent !important;",
+"  padding-top: 58px !important;",
+"}",
+"",
+"html.btsow-cold .YL__toolbar-input-container {",
+"  align-items: center;",
+"  flex: 1 1 auto !important;",
+"  width: auto !important;",
+"  max-width: none !important;",
+"  border-bottom: 1px solid #1c1b19;",
+"  margin-right: 0 !important;",
+"  padding-right: 0 !important;",
+"  min-width: 0;",
+"}",
+"html.btsow-cold .YL__toolbar-input-container .q-field,",
+"html.btsow-cold .YL__toolbar-input-container .q-field__control,",
+"html.btsow-cold .YL__toolbar-input-container .bg-white {",
+"  background: transparent !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"}",
+"html.btsow-cold .YL__toolbar-input-container .q-field__control::before,",
+"html.btsow-cold .YL__toolbar-input-container .q-field__control::after {",
+"  border: none !important;",
+"}",
+"html.btsow-cold .YL__toolbar-input-container .q-field__native {",
+"  color: #1c1b19 !important;",
+"  font-size: 13px !important;",
+"  letter-spacing: 0.04em;",
+"  padding-top: 6px !important;",
+"  padding-bottom: 6px !important;",
+"}",
+"html.btsow-cold .YL__toolbar-input-container .q-field__native::placeholder {",
+"  color: #a39e94 !important;",
+"  letter-spacing: 0.12em;",
+"}",
+"html.btsow-cold .YL__toolbar-input-container .q-btn,",
+"html.btsow-cold .YL__toolbar-input-container .q-btn.bg-grey-3 {",
+"  background: transparent !important;",
+"  color: #1c1b19 !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"  min-width: 36px;",
+"}",
+"html.btsow-cold .YL__toolbar-input-container .q-icon {",
+"  color: #1c1b19 !important;",
+"  font-size: 18px !important;",
+"}",
+"",
+"html.btsow-cold .q-btn-toggle {",
+"  background: transparent !important;",
+"  box-shadow: none !important;",
+"  border-radius: 0 !important;",
+"}",
+"html.btsow-cold .q-btn-toggle .q-btn {",
+"  background: transparent !important;",
+"  color: #8d897f !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"  min-height: 58px;",
+"}",
+"html.btsow-cold .q-btn-toggle .q-btn .block {",
+"  color: inherit !important;",
+"  font-weight: 400 !important;",
+"  letter-spacing: 0.16em;",
+"  font-size: 11px !important;",
+"  text-transform: uppercase;",
+"}",
+"html.btsow-cold .q-btn-toggle .q-btn .q-icon {",
+"  color: inherit !important;",
+"  font-size: 16px !important;",
+"}",
+"html.btsow-cold .q-btn-toggle .q-btn[aria-pressed=\"true\"] {",
+"  color: #1c1b19 !important;",
+"  box-shadow: inset 0 -1px 0 #1c1b19 !important;",
+"}",
+"html.btsow-cold .q-focus-helper {",
+"  opacity: 0 !important;",
+"}",
+"html.btsow-cold .q-btn:focus-visible,",
+"html.btsow-cold a:focus-visible,",
+"html.btsow-cold input:focus-visible,",
+"html.btsow-cold textarea:focus-visible {",
+"  outline: 1px solid #1c1b19;",
+"  outline-offset: 2px;",
+"}",
+"",
+"html.btsow-cold iframe,",
+"html.btsow-cold .tags-recommendation-ad-grid,",
+"html.btsow-cold .upload-container > div:has(iframe),",
+"html.btsow-cold .row:has(iframe),",
+"html.btsow-cold .q-px-md:has(iframe),",
+"html.btsow-cold .q-pb-md:has(iframe) {",
+"  display: none !important;",
+"}",
+"",
+"html.btsow-cold .q-page-container > .tags-box,",
+"html.btsow-cold .detail .tags-box {",
+"  padding: 22px 8px 4px !important;",
+"  margin: 0 !important;",
+"  line-height: 2.15 !important;",
+"  font-size: 13px !important;",
+"  word-break: break-word;",
+"}",
+"html.btsow-cold .tags-box .ln {",
+"  display: none !important;",
+"}",
+"html.btsow-cold .tags-box a.tag,",
+"html.btsow-cold .tags-box a.tag.t1,",
+"html.btsow-cold .tags-box a.tag.t2,",
+"html.btsow-cold .tags-box a.tag.t3,",
+"html.btsow-cold .tags-box a.tag.t4,",
+"html.btsow-cold .tags-box a.tag.t5,",
+"html.btsow-cold .tags-box a.tag.t6,",
+"html.btsow-cold .tags-box a.tag.t7,",
+"html.btsow-cold .tags-box a.tag.t8,",
+"html.btsow-cold .tags-box a.tag.t9 {",
+"  display: inline !important;",
+"  background: transparent !important;",
+"  color: #6f6b63 !important;",
+"  border: none !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"  text-shadow: none !important;",
+"  font-weight: 400 !important;",
+"  font-size: 13px !important;",
+"  margin: 0 !important;",
+"  padding: 0 !important;",
+"  text-decoration: none !important;",
+"}",
+"html.btsow-cold .tags-box > a.tag + a.tag::before {",
+"  content: \"\u00b7\";",
+"  display: inline-block;",
+"  margin: 0 0.72em;",
+"  color: #c8c3b8 !important;",
+"  font-weight: 400;",
+"  pointer-events: none;",
+"}",
+"html.btsow-cold .tags-box a.tag:hover,",
+"html.btsow-cold .tags-box a.router-link-active {",
+"  color: #1c1b19 !important;",
+"}",
+"html.btsow-cold .tags-box a.router-link-active {",
+"  box-shadow: inset 0 -1px 0 #1c1b19;",
+"}",
+"",
+"html.btsow-cold .data-list {",
+"  padding-top: 8px;",
+"}",
+"html.btsow-cold .data-list .data-row {",
+"  align-items: baseline !important;",
+"  background: transparent !important;",
+"  border: none !important;",
+"  border-bottom: 1px solid #e3e0d8 !important;",
+"  margin: 0 !important;",
+"  padding: 15px 0 !important;",
+"}",
+"html.btsow-cold .data-list:not(.detail) > .data-row,",
+"html.btsow-cold .data-list:not(.detail) .q-infinite-scroll > .data-row {",
+"  display: grid !important;",
+"  grid-template-columns: minmax(0, 1fr) 6.5rem 8.75rem;",
+"  column-gap: 2.5rem;",
+"}",
+"html.btsow-cold .data-list:not(.detail) .data-row > div {",
+"  width: auto !important;",
+"  max-width: none !important;",
+"  flex: none !important;",
+"  padding-left: 0 !important;",
+"  padding-right: 0 !important;",
+"}",
+"html.btsow-cold .detail.data-list > .data-row:has(.value) {",
+"  display: grid !important;",
+"  grid-template-columns: 10rem minmax(0, 1fr);",
+"  column-gap: 1.75rem;",
+"}",
+"html.btsow-cold .detail.data-list > .data-row:not(:has(.value)) {",
+"  display: grid !important;",
+"  grid-template-columns: minmax(0, 1fr) 8.75rem;",
+"  column-gap: 2.5rem;",
+"}",
+"html.btsow-cold .detail.data-list > .data-row > div {",
+"  width: auto !important;",
+"  max-width: none !important;",
+"  flex: none !important;",
+"  padding-left: 0 !important;",
+"  padding-right: 0 !important;",
+"}",
+"html.btsow-cold .data-list .data-row:hover {",
+"  background: rgba(28, 27, 25, 0.035) !important;",
+"}",
+"html.btsow-cold .data-list .thead,",
+"html.btsow-cold .data-list .thead:hover {",
+"  background: transparent !important;",
+"  border-bottom: 1px solid #1c1b19 !important;",
+"  padding-top: 18px !important;",
+"  padding-bottom: 8px !important;",
+"}",
+"html.btsow-cold .data-list .field {",
+"  margin: 0 !important;",
+"  color: #8d897f !important;",
+"  font-weight: 400 !important;",
+"  font-size: 10px !important;",
+"  letter-spacing: 0.18em;",
+"  text-transform: uppercase;",
+"}",
+"html.btsow-cold .data-list a,",
+"html.btsow-cold .data-list a:hover {",
+"  color: #1c1b19 !important;",
+"  text-decoration: none !important;",
+"}",
+"html.btsow-cold .data-list a.file,",
+"html.btsow-cold .data-list .file {",
+"  margin: 0 !important;",
+"  font-size: 14px !important;",
+"  line-height: 1.5 !important;",
+"  font-weight: 400 !important;",
+"  word-break: break-word;",
+"}",
+"html.btsow-cold .data-list em {",
+"  color: inherit !important;",
+"  font-style: normal !important;",
+"  background-image: linear-gradient(#1c1b19, #1c1b19);",
+"  background-repeat: no-repeat;",
+"  background-size: 100% 1px;",
+"  background-position: 0 1.08em;",
+"}",
+"html.btsow-cold .data-list .size,",
+"html.btsow-cold .data-list .date,",
+"html.btsow-cold .data-list .size-date {",
+"  color: #8d897f !important;",
+"  font-weight: 400 !important;",
+"  font-size: 12px !important;",
+"  font-variant-numeric: tabular-nums;",
+"  letter-spacing: 0.03em;",
+"}",
+"html.btsow-cold .cold-title {",
+"  display: flex !important;",
+"  flex-wrap: wrap;",
+"  align-items: baseline;",
+"  column-gap: 14px;",
+"  row-gap: 4px;",
+"}",
+"html.btsow-cold .cold-title > a.file {",
+"  flex: 1 1 auto;",
+"  min-width: 0;",
+"}",
+"html.btsow-cold .cold-title > .size-date {",
+"  flex: 1 0 100%;",
+"}",
+"html.btsow-cold .cold-copy {",
+"  appearance: none;",
+"  background: transparent;",
+"  border: none;",
+"  border-bottom: 1px solid transparent;",
+"  color: #8d897f;",
+"  cursor: pointer;",
+"  flex: none;",
+"  font: 400 11px/1 \"Avenir Next\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;",
+"  letter-spacing: 0.2em;",
+"  margin: 0;",
+"  padding: 0 0 2px;",
+"}",
+"html.btsow-cold .cold-copy:hover,",
+"html.btsow-cold .cold-copy[data-state=\"ok\"] {",
+"  color: #1c1b19;",
+"  border-bottom-color: #1c1b19;",
+"}",
+"",
+"html.btsow-cold main.q-page {",
+"  max-width: none;",
+"  width: 100%;",
+"  margin: 0;",
+"  padding: 8px 0 64px !important;",
+"}",
+"html.btsow-cold main.q-page:not(.flex-center) {",
+"  min-height: 0 !important;",
+"  align-items: stretch !important;",
+"  justify-content: flex-start !important;",
+"}",
+"html.btsow-cold main.q-page.flex-center {",
+"  min-height: calc(100vh - 58px) !important;",
+"}",
+"html.btsow-cold .force-break {",
+"  font-family: \"Palatino Linotype\", \"Songti SC\", \"STSong\", \"PMingLiU\", serif !important;",
+"  font-weight: 400 !important;",
+"  font-size: 14px !important;",
+"  line-height: 1.45 !important;",
+"  letter-spacing: 0 !important;",
+"  color: #1c1b19 !important;",
+"  text-align: left !important;",
+"  margin: 20px 0 10px !important;",
+"  padding: 0 !important;",
+"}",
+"html.btsow-cold textarea.magnet-link,",
+"html.btsow-cold textarea.detail-link {",
+"  display: block;",
+"  width: 100% !important;",
+"  margin: 0;",
+"  background: transparent !important;",
+"  color: #3f3d38 !important;",
+"  border: 1px solid #d5d1c8 !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"  font-family: \"Cascadia Mono\", \"Sarasa Mono SC\", Consolas, \"Source Code Pro\", ui-monospace, monospace !important;",
+"  font-size: 12px !important;",
+"  line-height: 1.55 !important;",
+"  letter-spacing: 0.01em;",
+"  padding: 14px 16px !important;",
+"  resize: vertical;",
+"}",
+"html.btsow-cold textarea.magnet-link {",
+"  height: auto !important;",
+"  min-height: 4.6em;",
+"}",
+"html.btsow-cold textarea.detail-link {",
+"  height: auto !important;",
+"  min-height: 3em;",
+"}",
+"html.btsow-cold .detail .data-row {",
+"  padding-top: 12px !important;",
+"  padding-bottom: 12px !important;",
+"}",
+"html.btsow-cold .detail .hash {",
+"  font-family: \"Cascadia Mono\", Consolas, ui-monospace, monospace !important;",
+"  font-size: 12px !important;",
+"  letter-spacing: 0.04em;",
+"  color: #1c1b19 !important;",
+"}",
+"html.btsow-cold .detail .value {",
+"  color: #1c1b19 !important;",
+"  font-size: 14px;",
+"}",
+"html.btsow-cold .glyphicon {",
+"  color: #8d897f !important;",
+"}",
+"",
+"html.btsow-cold .upload-container {",
+"  align-items: stretch !important;",
+"  border: none !important;",
+"  gap: 0 !important;",
+"  width: min(460px, calc(100vw - 48px)) !important;",
+"  min-width: 0 !important;",
+"  padding: 0 !important;",
+"  background: transparent !important;",
+"}",
+"html.btsow-cold .b2m,",
+"html.btsow-cold .m2b {",
+"  display: none !important;",
+"}",
+"html.btsow-cold .upload-btn,",
+"html.btsow-cold .upload-btn.bg-light-green-7 {",
+"  background: transparent !important;",
+"  color: #1c1b19 !important;",
+"  border: 1px solid #1c1b19 !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"  min-height: 46px !important;",
+"  height: 46px;",
+"  padding: 0 24px !important;",
+"  width: 100%;",
+"  font-size: 12px !important;",
+"  font-weight: 400 !important;",
+"  letter-spacing: 0.18em !important;",
+"  text-transform: uppercase !important;",
+"}",
+"html.btsow-cold .upload-btn .block,",
+"html.btsow-cold .upload-btn .q-btn__content {",
+"  color: inherit !important;",
+"  font-weight: 400 !important;",
+"  letter-spacing: 0.18em;",
+"}",
+"html.btsow-cold .upload-btn:hover,",
+"html.btsow-cold .upload-btn:hover .block,",
+"html.btsow-cold .upload-btn:hover .q-btn__content {",
+"  background: #1c1b19 !important;",
+"  color: #f3f2ee !important;",
+"}",
+"",
+"html.btsow-cold main.q-page .q-gutter-sm {",
+"  margin-top: 8px !important;",
+"  justify-content: flex-start !important;",
+"}",
+"html.btsow-cold main.q-page .q-btn.bg-primary,",
+"html.btsow-cold main.q-page .q-btn.bg-secondary,",
+"html.btsow-cold main.q-page a.q-btn.bg-red,",
+"html.btsow-cold main.q-page .q-btn.bg-primary .q-btn__content,",
+"html.btsow-cold main.q-page .q-btn.bg-secondary .q-btn__content,",
+"html.btsow-cold main.q-page a.q-btn.bg-red .q-btn__content,",
+"html.btsow-cold main.q-page .q-btn .block,",
+"html.btsow-cold main.q-page .q-btn .q-icon {",
+"  background: transparent !important;",
+"  color: #1c1b19 !important;",
+"  box-shadow: none !important;",
+"}",
+"html.btsow-cold main.q-page .q-btn.bg-primary,",
+"html.btsow-cold main.q-page .q-btn.bg-secondary,",
+"html.btsow-cold main.q-page a.q-btn.bg-red {",
+"  border: 1px solid #1c1b19 !important;",
+"  border-radius: 0 !important;",
+"  min-height: 36px;",
+"  padding: 0 16px !important;",
+"}",
+"html.btsow-cold main.q-page .q-btn .block {",
+"  font-size: 11px !important;",
+"  font-weight: 400 !important;",
+"  letter-spacing: 0.14em;",
+"  text-transform: uppercase;",
+"}",
+"html.btsow-cold main.q-page .q-btn--push::before,",
+"html.btsow-cold main.q-page .q-btn--push::after {",
+"  display: none !important;",
+"}",
+"html.btsow-cold main.q-page .q-btn.bg-primary:hover,",
+"html.btsow-cold main.q-page .q-btn.bg-secondary:hover,",
+"html.btsow-cold main.q-page a.q-btn.bg-red:hover {",
+"  background: #1c1b19 !important;",
+"}",
+"html.btsow-cold main.q-page .q-btn.bg-primary:hover .q-btn__content,",
+"html.btsow-cold main.q-page .q-btn.bg-secondary:hover .q-btn__content,",
+"html.btsow-cold main.q-page a.q-btn.bg-red:hover .q-btn__content,",
+"html.btsow-cold main.q-page .q-btn.bg-primary:hover .block,",
+"html.btsow-cold main.q-page .q-btn.bg-secondary:hover .block,",
+"html.btsow-cold main.q-page a.q-btn.bg-red:hover .block,",
+"html.btsow-cold main.q-page .q-btn.bg-primary:hover .q-icon,",
+"html.btsow-cold main.q-page .q-btn.bg-secondary:hover .q-icon,",
+"html.btsow-cold main.q-page a.q-btn.bg-red:hover .q-icon {",
+"  color: #f3f2ee !important;",
+"}",
+"",
+"html.btsow-cold .alert,",
+"html.btsow-cold .alert-danger {",
+"  background: transparent !important;",
+"  color: #1c1b19 !important;",
+"  border: 1px solid #1c1b19 !important;",
+"  border-radius: 0 !important;",
+"  font-weight: 400 !important;",
+"}",
+"html.btsow-cold .q-spinner,",
+"html.btsow-cold .text-primary {",
+"  color: #1c1b19 !important;",
+"}",
+"html.btsow-cold .q-loading-bar {",
+"  background: #1c1b19 !important;",
+"}",
+"html.btsow-cold .q-notification {",
+"  background: #1c1b19 !important;",
+"  color: #f3f2ee !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"}",
+"",
+"@media (max-width: 720px) {",
+"  html.btsow-cold .q-header .q-toolbar.q-container,",
+"  html.btsow-cold .q-page-container.q-container {",
+"    padding-left: 16px !important;",
+"    padding-right: 16px !important;",
+"  }",
+"  html.btsow-cold .q-toolbar__title {",
+"    letter-spacing: 0.22em !important;",
+"    font-size: 14px !important;",
+"  }",
+"  html.btsow-cold .q-btn-toggle .q-btn .block {",
+"    display: none !important;",
+"  }",
+"  html.btsow-cold .data-list:not(.detail) > .data-row,",
+"  html.btsow-cold .data-list:not(.detail) .q-infinite-scroll > .data-row,",
+"  html.btsow-cold .detail.data-list > .data-row:has(.value),",
+"  html.btsow-cold .detail.data-list > .data-row:not(:has(.value)) {",
+"    display: flex !important;",
+"    grid-template-columns: none;",
+"    column-gap: 0;",
+"  }",
+"  html.btsow-cold .upload-container {",
+"    min-width: 0;",
+"    padding: 40px 20px !important;",
+"  }",
+"  html.btsow-cold .force-break {",
+"    font-size: 14px !important;",
+"  }",
+"}",
+"html.btsow-cold .cold-title > .nasxl-btn--row {",
+"  flex: none;",
+"  margin: 0 10px 0 0;",
+"  white-space: nowrap;",
+"  vertical-align: baseline;",
+"}",
+"html.btsow-cold .cold-title > a[href*=\"/magnet/detail/\"] {",
+"  flex: 1 1 auto;",
+"  min-width: 0;",
+"}",
+""
+].join("\n");
+
+  function nasError(message) {
+    return new Error(message);
+  }
+
+  function gmGet(key) {
+    try {
+      if (typeof GM_getValue === 'function') return GM_getValue(key, '');
+    } catch (e) { /* 没有授权时改走 localStorage */ }
+    return '';
+  }
+
+  function gmSet(key, value) {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(key, value);
+    } catch (e) { /* 仍然写 localStorage */ }
+  }
+
+  function readStore(key, lsKey) {
+    var raw = gmGet(key);
+    if (!raw) {
+      try { raw = window.localStorage.getItem(lsKey) || ''; } catch (e) { raw = ''; }
+    }
+    if (!raw) return null;
+    if (typeof raw === 'object') return raw;
+    try { return JSON.parse(raw); } catch (e2) { return null; }
+  }
+
+  function writeStore(key, lsKey, value) {
+    var raw = JSON.stringify(value);
+    gmSet(key, raw);
+    try { window.localStorage.setItem(lsKey, raw); } catch (e) { /* 隐私模式 */ }
+  }
+
+  function normalizeHost(value) {
+    var text = String(value || '').trim().toLowerCase();
+    var matched;
+    if (!text) return '';
+    matched = /^[a-z][a-z0-9+.-]*:\/\/([^\/?#]+)/i.exec(text);
+    if (matched) text = matched[1];
+    text = text.split('/')[0].split('?')[0].split('#')[0];
+    if (text.charAt(0) === '[') {
+      var end = text.indexOf(']');
+      return end === -1 ? '' : text.slice(1, end);
+    }
+    if (text.charAt(text.length - 1) === '.') text = text.slice(0, -1);
+    return text.split(':')[0];
+  }
+
+  function hostIs(host, base) {
+    host = normalizeHost(host);
+    base = normalizeHost(base);
+    if (!host || !base) return false;
+    return host === base || host.slice(-(base.length + 1)) === '.' + base;
+  }
+
+  function isPortalHost(host) {
+    return hostIs(host, 'tellme.pw');
+  }
+
+  function dedupeHosts(list) {
+    var out = [];
+    var i;
+    var host;
+    for (i = 0; i < list.length; i++) {
+      host = normalizeHost(list[i]);
+      if (!host || isPortalHost(host) || out.indexOf(host) !== -1) continue;
+      out.push(host);
+    }
+    return out;
+  }
+
+  function readOrigin() {
+    var data = readStore(ORIGIN_KEY, ORIGIN_LS);
+    if (!data || !data.origin || !data.at) return '';
+    if (Date.now() - Number(data.at) > ORIGIN_TTL) return '';
+    return String(data.origin);
+  }
+
+  function writeOrigin(origin) {
+    writeStore(ORIGIN_KEY, ORIGIN_LS, { origin: origin, at: Date.now() });
+  }
+
+  function readHostsRecord() {
+    var data = readStore(HOSTS_KEY, HOSTS_LS);
+    if (!data || !data.hosts || !data.hosts.length) return null;
+    return data;
+  }
+
+  function writeHosts(hosts) {
+    writeStore(HOSTS_KEY, HOSTS_LS, { hosts: dedupeHosts(hosts), at: Date.now() });
+  }
+
+  function officialHosts() {
+    var data = readHostsRecord();
+    return data && data.hosts ? data.hosts.slice() : [];
+  }
+
+  function isBtsowHost(host) {
+    var extra;
+    var i;
+    if (isPortalHost(host)) return false;
+    for (i = 0; i < FALLBACK_HOSTS.length; i++) {
+      if (hostIs(host, FALLBACK_HOSTS[i])) return true;
+    }
+    extra = officialHosts();
+    for (i = 0; i < extra.length; i++) {
+      if (hostIs(host, extra[i])) return true;
+    }
+    return false;
+  }
+
+  function pageHost() {
+    try { return normalizeHost(location.hostname || location.host || ''); }
+    catch (e) { return ''; }
+  }
+
+  function gmRequest() {
+    if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
+    if (typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function') return GM.xmlHttpRequest;
+    return null;
+  }
+
+  function responseTextOf(r) {
+    if (!r) return '';
+    if (typeof r.responseText === 'string') return r.responseText;
+    if (typeof r.response === 'string') return r.response;
+    return '';
+  }
+
+  function httpGet(url, timeout) {
+    return new Promise(function (resolve, reject) {
+      var gm = gmRequest();
+      if (!gm) {
+        reject(nasError('当前脚本环境没有 GM_xmlhttpRequest，无法探测 BTSOW 域名'));
+        return;
+      }
+      try {
+        gm({
+          method: 'GET',
+          url: url,
+          timeout: timeout || 8000,
+          anonymous: true,
+          redirect: 'manual',
+          headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+          onload: function (r) {
+            resolve({
+              status: r && r.status,
+              text: responseTextOf(r),
+              headers: (r && r.responseHeaders) || '',
+              finalUrl: (r && (r.finalUrl || r.responseURL || r.responseUrl)) || ''
+            });
+          },
+          onerror: function (r) {
+            if (r && r.status) {
+              resolve({
+                status: r.status,
+                text: responseTextOf(r),
+                headers: r.responseHeaders || '',
+                finalUrl: r.finalUrl || r.responseURL || r.responseUrl || ''
+              });
+              return;
+            }
+            reject(nasError('无法连接 ' + url));
+          },
+          ontimeout: function () { reject(nasError('连接超时 ' + url)); }
+        });
+      } catch (e) {
+        reject(nasError(String((e && e.message) || e)));
+      }
+    });
+  }
+
+  function headerValue(headers, name) {
+    var matched = new RegExp('^' + name + '\\s*:\\s*(.+)$', 'im').exec(headers || '');
+    return matched ? matched[1].trim() : '';
+  }
+
+  function urlOrigin(url) {
+    var host = normalizeHost(url);
+    return host ? 'https://' + host : '';
+  }
+
+  function resolveRedirect(base, loc) {
+    loc = String(loc || '').replace(/^\s+|\s+$/g, '');
+    if (!loc) return '';
+    if (/^https?:\/\//i.test(loc)) return loc;
+    if (loc.slice(0, 2) === '//') return 'https:' + loc;
+    if (loc.charAt(0) === '/') return urlOrigin(base) + loc;
+    return urlOrigin(base) + '/' + loc;
+  }
+
+  function hostsFromPortal(html) {
+    var source = String(html || '');
+    var start = source.indexOf('tm-links');
+    var slice;
+    var end;
+    var re;
+    var matched;
+    var hosts = [];
+    if (start < 0) return [];
+    slice = source.slice(start, start + 12000);
+    end = slice.indexOf('</div>');
+    if (end !== -1) slice = slice.slice(0, end);
+    re = /<a\b[^>]*\bhref\s*=\s*(['"])(https?:\/\/[^'"]+)\1/gi;
+    while ((matched = re.exec(slice))) hosts.push(matched[2]);
+    return dedupeHosts(hosts);
+  }
+
+  function refreshOfficialHosts() {
+    var cached = readHostsRecord();
+    if (cached && Date.now() - Number(cached.at) < HOSTS_TTL) return Promise.resolve(cached.hosts.slice());
+    if (hostsFlight) return hostsFlight;
+    hostsFlight = httpGet(PORTAL_URL, 8000).then(function (r) {
+      var hosts = hostsFromPortal(r.text || '');
+      hostsFlight = null;
+      if (hosts.length) writeHosts(hosts);
+      return hosts.length ? hosts.slice() : officialHosts();
+    }, function () {
+      hostsFlight = null;
+      return officialHosts();
+    });
+    return hostsFlight;
+  }
+
+  function looksLikeSearchApp(text) {
+    text = String(text || '');
+    return text.indexOf('bts.min.js') !== -1 || text.indexOf('bts-site-index') !== -1;
+  }
+
+  function looksLikePortal(text) {
+    text = String(text || '');
+    if (looksLikeSearchApp(text)) return false;
+    return text.indexOf('tm-links') !== -1 || text.indexOf('tm-page') !== -1;
+  }
+
+  function probeHost(host, hops) {
+    var requestUrl = 'https://' + host + PROBE_PATH;
+    if (hops > 5 || !host || isPortalHost(host)) return Promise.resolve('');
+    return httpGet(requestUrl, 8000).then(function (r) {
+      var status = Number(r.status) || 0;
+      var finalHost = normalizeHost(r.finalUrl);
+      var location = headerValue(r.headers, 'location');
+      var nextHost;
+      if (finalHost && finalHost !== host) {
+        if (isPortalHost(finalHost) || looksLikePortal(r.text)) return '';
+        if (looksLikeSearchApp(r.text)) return 'https://' + finalHost;
+        return '';
+      }
+      if (status >= 300 && status < 400 && location) {
+        nextHost = normalizeHost(resolveRedirect(requestUrl, location));
+        if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
+        return probeHost(nextHost, hops + 1);
+      }
+      if (status >= 200 && status < 300 && looksLikeSearchApp(r.text) && !looksLikePortal(r.text)) {
+        return 'https://' + host;
+      }
+      return '';
+    }, function () {
+      return '';
+    });
+  }
+
+  function candidateHosts(official) {
+    return dedupeHosts((official || []).concat(FALLBACK_HOSTS));
+  }
+
+  function probeList(hosts) {
+    var index = 0;
+    function next() {
+      if (index >= hosts.length) return Promise.resolve('');
+      var host = hosts[index];
+      index += 1;
+      return probeHost(host, 0).then(function (origin) {
+        return origin || next();
+      });
+    }
+    return next();
+  }
+
+  function discoverOrigin() {
+    return refreshOfficialHosts().then(function (hosts) {
+      return probeList(candidateHosts(hosts));
+    }, function () {
+      return probeList(FALLBACK_HOSTS.slice());
+    });
+  }
+
+  function invalidateOrigin(origin) {
+    var cached = readOrigin();
+    var cachedHost = normalizeHost(cached);
+    var failedHost = normalizeHost(origin);
+    if (!origin || (cachedHost && failedHost && cachedHost === failedHost)) {
+      writeStore(ORIGIN_KEY, ORIGIN_LS, { origin: '', at: 0 });
+    }
+  }
+
+  function resolveAvailableBtsowOrigin(options) {
+    var seq;
+    var cached;
+    options = options || {};
+    if (options.failedOrigin) invalidateOrigin(options.failedOrigin);
+    if (!options.force) {
+      cached = readOrigin();
+      if (cached) {
+        refreshOfficialHosts();
+        return Promise.resolve(cached);
+      }
+      if (resolveFlight) return resolveFlight;
+    }
+    seq = ++resolveSeq;
+    resolveFlight = discoverOrigin().then(function (origin) {
+      if (seq === resolveSeq) {
+        resolveFlight = null;
+        if (origin) writeOrigin(origin);
+      }
+      return origin || '';
+    }, function (err) {
+      if (seq === resolveSeq) resolveFlight = null;
+      throw err;
+    });
+    return resolveFlight;
+  }
+
+  function searchUrl(code) {
+    var term = String(code || '').replace(/^\s+|\s+$/g, '');
+    return resolveAvailableBtsowOrigin().then(function (origin) {
+      if (!origin) throw nasError('没有可用的 BTSOW 搜索站');
+      return origin.replace(/\/+$/, '') + '/search/' + encodeURIComponent(term);
+    });
+  }
+
+  function injectStyle() {
+    var root = document.documentElement;
+    var style;
+    if (!root) return false;
+    root.classList.add('btsow-cold');
+    if (!document.getElementById('btsow-cold-style')) {
+      style = document.createElement('style');
+      style.id = 'btsow-cold-style';
+      style.textContent = CSS;
+      (document.head || root).appendChild(style);
+    }
+    return true;
+  }
+
+  function titleOf(link) {
+    var inner = link.querySelector ? link.querySelector('.file') : null;
+    return inner || link;
+  }
+
+  function magnetFromAnchor(anchor) {
+    var href = (anchor && anchor.getAttribute && anchor.getAttribute('href')) || '';
+    var matched = href.match(/\/magnet\/detail\/([A-Fa-f0-9]{32,40})/);
+    var name;
+    if (!matched) return '';
+    name = (titleOf(anchor).textContent || '')
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^\s+|\s+$/g, '');
+    return 'magnet:?xt=urn:btih:' + matched[1] + (name ? '&dn=' + encodeURIComponent(name) : '');
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.left = '-9999px';
+      (document.body || document.documentElement).appendChild(area);
+      area.select();
+      try {
+        if (document.execCommand('copy')) resolve();
+        else reject(nasError('copy'));
+      } catch (error) {
+        reject(error);
+      } finally {
+        if (area.parentNode) area.parentNode.removeChild(area);
+      }
+    });
+  }
+
+  function clickableBlock(title) {
+    var anchor;
+    if (!title) return null;
+    if (title.tagName === 'A') return title;
+    anchor = title.closest ? title.closest('a') : null;
+    return anchor || title;
+  }
+
+  function placeBeside(title, node, where) {
+    var block = clickableBlock(title);
+    if (!block || !block.parentNode) return false;
+    if (block.parentNode.classList) block.parentNode.classList.add('cold-title');
+    block.insertAdjacentElement(where === 'before' ? 'beforebegin' : 'afterend', node);
+    return true;
+  }
+
+  function isDetailPage() {
+    var path = '';
+    try { path = location.pathname || ''; } catch (e) { path = ''; }
+    return path.indexOf('/magnet/detail/') !== -1;
+  }
+
+  function readDetailMagnet() {
+    var box = document.querySelector('textarea.magnet-link');
+    return box ? (box.value || box.textContent || '') : '';
+  }
+
+  function defaultMountNas(anchor) {
+    var button;
+    if (!window.NasXunleiButton) return false;
+    button = new window.NasXunleiButton({
+      name: 'Download To Nas',
+      color: '#1c1b19',
+      size: 'medium',
+      position: { target: anchor, where: 'afterend' },
+      downloadLink: readDetailMagnet
+    }).mount();
+    return button || false;
+  }
+
+  function defaultMountRowNas(title, getMagnet) {
+    var button;
+    if (!window.NasXunleiButton) return false;
+    button = new window.NasXunleiButton({
+      name: 'Download To Nas',
+      color: '#1c1b19',
+      className: 'nasxl-btn--row',
+      size: {
+        minHeight: '22px',
+        fontSize: '10px',
+        padding: '0 8px',
+        margin: '0 10px 0 0',
+        letterSpacing: '0.08em',
+        flex: 'none'
+      },
+      downloadLink: function () { return getMagnet(); }
+    }).mount();
+    if (!button) return false;
+    if (!placeBeside(title, button, 'before')) {
+      if (button.parentNode) button.parentNode.removeChild(button);
+      return false;
+    }
+    return button;
+  }
+
+  function callHook(hook, fallback, args) {
+    var fn = hook;
+    if (hook === false || hook === null) return true;
+    if (typeof hook !== 'function') fn = fallback;
+    try {
+      return fn.apply(null, args);
+    } catch (err) {
+      if (typeof console !== 'undefined' && console.error) console.error('[BTSOW] 挂载 NAS 按钮失败', err);
+      return true;
+    }
+  }
+
+  function parentHasDetailButton(bt) {
+    var buttons;
+    var i;
+    if (!bt.parentNode || !bt.parentNode.querySelectorAll) return false;
+    buttons = bt.parentNode.querySelectorAll('.nasxl-btn');
+    for (i = 0; i < buttons.length; i++) {
+      if (!buttons[i].classList || !buttons[i].classList.contains('nasxl-btn--row')) return true;
+    }
+    return false;
+  }
+
+  function ensureDetailNas(scope) {
+    var bt;
+    var mounted;
+    if (!isDetailPage()) return;
+    bt = (scope || document).querySelector('main.q-page .q-gutter-sm a.q-btn.bg-red');
+    if (!bt || bt.getAttribute('data-btsow-nas') === '1') return;
+    if (parentHasDetailButton(bt)) {
+      bt.setAttribute('data-btsow-nas', '1');
+      return;
+    }
+    mounted = callHook(bootOptions.mountNas, defaultMountNas, [bt]);
+    if (mounted !== false) bt.setAttribute('data-btsow-nas', '1');
+  }
+
+  function decorate(scope) {
+    var root = scope || document;
+    var links;
+    var i;
+    var link;
+    var title;
+    var block;
+    var button;
+    var mounted;
+    injectStyle();
+    ensureDetailNas(root);
+    if (!root.querySelectorAll) return;
+    links = root.querySelectorAll('a[href*="/magnet/detail/"]');
+    for (i = 0; i < links.length; i++) {
+      link = links[i];
+      if (!link.closest || !link.closest('.data-row')) continue;
+      title = titleOf(link);
+      block = clickableBlock(title);
+      if (!block) continue;
+      if (block.getAttribute('data-btsow-copy') === '1') {
+        /* 复制按钮已在，下面仍可能要补 NAS。 */
+      } else {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'cold-copy';
+        button.textContent = '复制';
+        button.setAttribute('aria-label', '复制磁力链接');
+        button.addEventListener('click', (function (anchor, copyButton) {
+          return function (event) {
+            var magnet = magnetFromAnchor(anchor);
+            event.preventDefault();
+            event.stopPropagation();
+            if (!magnet) return;
+            copyText(magnet).then(function () {
+              copyButton.setAttribute('data-state', 'ok');
+              copyButton.textContent = '已复制';
+              window.setTimeout(function () {
+                copyButton.removeAttribute('data-state');
+                copyButton.textContent = '复制';
+              }, 1400);
+            }, function () {
+              copyButton.textContent = '失败';
+              window.setTimeout(function () { copyButton.textContent = '复制'; }, 1400);
+            });
+          };
+        })(link, button));
+        if (placeBeside(title, button, 'after')) block.setAttribute('data-btsow-copy', '1');
+      }
+      if (isDetailPage() || block.getAttribute('data-btsow-row') === '1') continue;
+      mounted = callHook(bootOptions.mountRowNas, defaultMountRowNas, [title, (function (anchor) {
+        return function () { return magnetFromAnchor(anchor); };
+      })(link)]);
+      if (mounted !== false) block.setAttribute('data-btsow-row', '1');
+    }
+  }
+
+  function arm() {
+    var scheduled = false;
+    function schedule() {
+      if (scheduled) return;
+      scheduled = true;
+      window.setTimeout(function () {
+        scheduled = false;
+        decorate(document);
+      }, 60);
+    }
+    function boot() {
+      decorate(document);
+      if (window.__btsowColdWatch || !document.documentElement) return;
+      window.__btsowColdWatch = true;
+      new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+    }
+    if (!document.documentElement) {
+      var waiter = new MutationObserver(function () {
+        if (!document.documentElement) return;
+        waiter.disconnect();
+        boot();
+      });
+      waiter.observe(document, { childList: true, subtree: true });
+      return;
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot);
+      boot();
+    } else {
+      boot();
+    }
+  }
+
+  function startBtsow(options) {
+    if (window.top && window.top !== window) return false;
+    if (window.__btsowCold) return true;
+    if (options) bootOptions = options;
+    if (!isBtsowHost(pageHost())) return false;
+    window.__btsowCold = true;
+    arm();
+    refreshOfficialHosts();
+    return true;
+  }
+
+  window.BtsowCold = {
+    version: VERSION,
+    start: startBtsow,
+    isHost: isBtsowHost,
+    refreshOfficialHosts: refreshOfficialHosts,
+    resolveAvailableBtsowOrigin: resolveAvailableBtsowOrigin,
+    searchUrl: searchUrl,
+    invalidateOrigin: invalidateOrigin,
+    magnetFromAnchor: magnetFromAnchor
+  };
+  window.startBtsow = startBtsow;
+  window.resolveAvailableBtsowOrigin = resolveAvailableBtsowOrigin;
+})();
