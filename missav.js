@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.15.0
+// @version      1.16.0
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（全屏可用）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
