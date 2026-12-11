@@ -5,6 +5,8 @@
  *
  *   // @require  https://raw.githubusercontent.com/Elijah-Neverdie/bts_web_tool/main/lib/btsow-cold.lib.js
  *   // @require  https://raw.githubusercontent.com/Elijah-Neverdie/bts_web_tool/main/lib/nas-xunlei-button.lib.js
+ *   // @match    *://btsow.yachts/*
+ *   // @match    *://*.btsow.yachts/*
  *   // @match    *://btsow.lat/*
  *   // @match    *://*.btsow.lat/*
  *   // @match    *://btsow.com/*
@@ -12,6 +14,8 @@
  *   // @match    *://btsow.live/*
  *   // @match    *://*.btsow.live/*
  *   // @connect  tellme.pw
+ *   // @connect  btsow.yachts
+ *   // @connect  *.btsow.yachts
  *   // @connect  btsow.lat
  *   // @connect  btsow.com
  *   // @connect  btsow.live
@@ -21,8 +25,11 @@
  *   // @grant    GM_setValue
  *   // 再加上 nas-xunlei-button.lib.js 头部列出的 NAS 授权。
  *
- * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准。2026-12-07 这一页是
- * btsow.lat 与 btsow.com。内置候选还有 btsow.live，这样探测不必等防走失页。
+ * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准。2026-12-11 这一页列出
+ * btsow.yachts 与 btsow.com。btsow.yachts 的首页和 /search/btsow 都返回应用
+ * （页面里有 bts.min.js）；btsow.com 会跳到 btsow.yachts。内置候选仍保留
+ * btsow.lat 与 btsow.live。这次检查里 btsow.lat 连不上（broken pipe），
+ * 探测和四个域名一起立刻开始，不必等防走失页。
  * 可用搜索站必须自己返回 BTSOW 应用（页面里有 bts.min.js），最终主机也不能是
  * tellme.pw。防走失页上没列出的第三方镜像不会被当成官方域名。
  *
@@ -55,11 +62,11 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.2.0';
+  var VERSION = '2.3.0';
   var PORTAL_URL = 'https://tellme.pw/btsow';
-  // 写死的官方候选。tellme.pw/btsow 在 2026-12-07 列出 btsow.lat 与 btsow.com；
-  // btsow.live 仍是站点入口，探测和它一起立刻开始，不必先等防走失页。
-  var FALLBACK_HOSTS = ['btsow.lat', 'btsow.com', 'btsow.live'];
+  // 写死的官方候选。tellme.pw/btsow 在 2026-12-11 列出 btsow.yachts 与 btsow.com；
+  // btsow.lat、btsow.live 仍保留。探测和这四个域名一起立刻开始，不必先等防走失页。
+  var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live'];
   var ORIGIN_KEY = 'btsow_origin';
   var HOSTS_KEY = 'btsow_official_hosts';
   var ORIGIN_LS = 'via-missav-btsow_origin';

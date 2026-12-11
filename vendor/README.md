@@ -1,11 +1,11 @@
 # 共享库来源
 
-`nas-xunlei-button.lib.js` 和 `btsow-cold.lib.js` 是从 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 原样复制的，不是第二份手写实现。当前副本是已合进 `main` 的 **2.2.0**（并行探测官方域名、搜索行只保留下载图标、NAS 多地址按顺序故障转移）：
+`nas-xunlei-button.lib.js` 和 `btsow-cold.lib.js` 是从 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 原样复制的，不是第二份手写实现。当前副本来自已合进 `main` 的 **2.3.0**（BTSOW 库；NAS 按钮库仍是 2.2.0）。2.3.0 把 `btsow.yachts` 加进内置官方域名，并继续并行探测 `btsow.yachts`、`btsow.lat`、`btsow.com`、`btsow.live`：
 
 - 仓库：`Elijah-Neverdie/bts_web_tool`
-- Pull request：https://github.com/Elijah-Neverdie/bts_web_tool/pull/2
+- Pull request：https://github.com/Elijah-Neverdie/bts_web_tool/pull/4
 - 分支：`main`
-- 提交：`0956c1166ae1f3cb80183f2e047fcaa79b88e065`
+- 提交：`33c64868435c6643ef1a9248b497d29eab6a83e3`
 - 路径：`lib/btsow-cold.lib.js`、`lib/nas-xunlei-button.lib.js`
 
 机器可读的同一份记录在 [`SOURCE`](SOURCE)。以后上游再改这两个文件时，用新的提交或 `main` 刷新，不要在 `vendor/` 里手改规则。
@@ -18,7 +18,7 @@
 
 ```bash
 scripts/vendor-bts-libs.sh
-scripts/vendor-bts-libs.sh 0956c1166ae1f3cb80183f2e047fcaa79b88e065
+scripts/vendor-bts-libs.sh 33c64868435c6643ef1a9248b497d29eab6a83e3
 scripts/vendor-bts-libs.sh main
 ```
 
