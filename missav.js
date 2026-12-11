@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.16.0
-// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（全屏可用）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
+// @version      1.17.0
+// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
@@ -23,11 +23,14 @@
 // @match        *://*.btsow.com/*
 // @match        *://btsow.live/*
 // @match        *://*.btsow.live/*
+// @match        *://btsow.yachts/*
+// @match        *://*.btsow.yachts/*
 // @run-at       document-start
 // @connect      tellme.pw
 // @connect      btsow.lat
 // @connect      btsow.com
 // @connect      btsow.live
+// @connect      btsow.yachts
 // @connect      10.10.10.10
 // @connect      10.144.0.1
 // @connect      *
@@ -4557,7 +4560,11 @@
   /* ================= 播放器叠加：双击三分区 + 5m/3m/1m 快进快退 =================
    * 不接管网站的播放器和控制条，只在其容器里叠加：
    * 左 1/3 双击快退 15 秒，中 1/3 双击播放/暂停，右 1/3 双击快进 15 秒；
-   * 控制条上方多一排 5m / 3m / 1m 快退快进按钮，全屏时同样显示。
+   * 控制条上方多一排 5m / 3m / 1m 快退快进按钮，平时跟着控制条隐藏。
+   * 点过这些按钮后整条再停留 2 秒，期间再点就重新计时，之后恢复成和控制条一起隐藏。
+   * 全屏时视频铺满画面，用 object-fit:cover 裁掉黑边且不拉伸；退出全屏后选择器失效，恢复原来的适应。
+   * 覆盖 Plyr 的 .plyr--fullscreen-active / .plyr--fullscreen-fallback，以及 Fullscreen API 和 webkit 全屏。
+   * 视频被交给系统原生全屏层时，页面 CSS 到不了那一层。
    * 单击不受影响：先等一个双击间隔，没有第二下就把原来的点击补发给网站。 */
 
   var TAP_CSS =
@@ -4573,6 +4580,7 @@
     "#via-skip-bar{position:absolute;left:0;right:0;bottom:56px;z-index:6;display:flex;justify-content:space-between;align-items:flex-end;" +
     "padding:0 8px 2px;pointer-events:none;color:#fff;transition:opacity .25s ease;}" +
     ".plyr--hide-controls #via-skip-bar{opacity:0;visibility:hidden;}" +
+    ".plyr--hide-controls #via-skip-bar.via-skip-hold{opacity:1;visibility:visible;}" +
     "#via-skip-bar .via-skip-group{display:flex;gap:2px;pointer-events:auto;}" +
     "#via-skip-bar button{appearance:none;-webkit-appearance:none;background:transparent;border:0;color:inherit;padding:6px 8px;margin:0;" +
     "border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:40px;line-height:1;}" +
@@ -4581,6 +4589,19 @@
     ".plyr--fullscreen-active #via-skip-bar{padding:0 16px 4px;}" +
     ".plyr--fullscreen-active #via-skip-bar button{min-width:56px;padding:8px 12px;}" +
     ".plyr--fullscreen-active #via-skip-bar button span{font-size:13px;}" +
+    ":fullscreen .plyr,:-webkit-full-screen .plyr{position:absolute!important;top:0!important;right:0!important;bottom:0!important;left:0!important;width:100%!important;height:100%!important;max-height:none!important;}" +
+    ".plyr--fullscreen-active .plyr__video-wrapper,.plyr--fullscreen-fallback .plyr__video-wrapper," +
+    ".plyr:fullscreen .plyr__video-wrapper,.plyr:-webkit-full-screen .plyr__video-wrapper," +
+    ":fullscreen .plyr__video-wrapper,:-webkit-full-screen .plyr__video-wrapper{" +
+    "position:absolute!important;top:0!important;right:0!important;bottom:0!important;left:0!important;" +
+    "width:100%!important;height:100%!important;max-height:none!important;margin:0!important;padding:0!important;" +
+    "aspect-ratio:auto!important;}" +
+    ".plyr--fullscreen-active video,.plyr--fullscreen-fallback video," +
+    ".plyr:fullscreen video,.plyr:-webkit-full-screen video," +
+    ":fullscreen .plyr video,:-webkit-full-screen .plyr video," +
+    "video:fullscreen,video:-webkit-full-screen{" +
+    "width:100%!important;height:100%!important;max-height:none!important;" +
+    "object-fit:cover!important;object-position:center center!important;}" +
     "@keyframes via-tap-fade{0%{opacity:0}10%{opacity:1}65%{opacity:1}100%{opacity:0}}" +
     "@keyframes via-tap-pulse{0%{transform:scale(.82);opacity:.55}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1);opacity:1}}";
 
@@ -4608,6 +4629,7 @@
     var streakSide = "";
     var streakTimer = 0;
     var flashTimer = 0;
+    var skipHoldTimer = 0;
 
     function mainVideo() {
       return $(".plyr video") || $("#player video");
@@ -4843,6 +4865,18 @@
       return true;
     }
 
+    /* 点过 1m/3m/5m 后整条跳过按钮再留 2 秒。这段时间里再点一次就重新计时；到点后去掉停留，恢复成跟着控制条隐藏。 */
+    function holdSkipBar() {
+      var bar = document.getElementById("via-skip-bar");
+      if (bar) bar.classList.add("via-skip-hold");
+      if (skipHoldTimer) window.clearTimeout(skipHoldTimer);
+      skipHoldTimer = window.setTimeout(function () {
+        var node = document.getElementById("via-skip-bar");
+        skipHoldTimer = 0;
+        if (node) node.classList.remove("via-skip-hold");
+      }, 2000);
+    }
+
     function press(el, fn) {
       el.addEventListener(
         "touchend",
@@ -4885,6 +4919,7 @@
         btn.type = "button";
         btn.innerHTML = skipIcon(dir) + "<span>" + fmtSecs(secs) + "</span>";
         press(btn, function () {
+          holdSkipBar();
           queueSeek(dir * secs);
           showSeek(dir < 0 ? "left" : "right", secs);
         });
@@ -5012,7 +5047,7 @@
       host = "";
     }
     if (window.BtsowCold && typeof window.BtsowCold.isHost === "function") return window.BtsowCold.isHost(host);
-    return /(^|\.)btsow\.(lat|com|live)$/i.test(host);
+    return /(^|\.)btsow\.(lat|com|live|yachts)$/i.test(host);
   }
 
   if (usesBtsowPage()) {
