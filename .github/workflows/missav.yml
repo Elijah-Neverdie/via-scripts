@@ -39,10 +39,15 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
+          assets=(dist/missav.user.js)
+          if [[ -f missav-pc.user.js ]]; then
+            assets+=(missav-pc.user.js)
+          fi
+          notes=$'Via 安装包。由 missav.js 和 vendor/ 里的 BTSOW、NAS 库打包而成，不在运行时拉取 GitHub。\n\n同一次 Release 也会附带 missav-pc.user.js：PC 油猴用的下载 / BTSOW 辅助脚本（不含播放器改造）。'
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/missav.user.js --clobber
+            gh release upload "$tag" "${assets[@]}" --clobber
           else
-            gh release create "$tag" dist/missav.user.js \
+            gh release create "$tag" "${assets[@]}" \
               --title "$tag" \
-              --notes "Via 安装包。由 missav.js 和 vendor/ 里的 BTSOW、NAS 库打包而成，不在运行时拉取 GitHub。"
+              --notes "$notes"
           fi

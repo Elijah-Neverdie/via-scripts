@@ -12,6 +12,14 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 
 这个文件是打包结果，不是仓库里的 `missav.js`。在 Via 里打开「设置 → 脚本 → 更新」。更新后刷新正在看的页面才会生效。不要给 Via 写 `@require raw.githubusercontent.com/...`：远程依赖会报「依赖失败」。也不要 `@require` 整份 `bts_web_tool.user.js`。
 
+### PC 油猴（Tampermonkey）
+
+电脑浏览器只需要下载按钮和 BTSOW，不要播放器叠加，用同一次 Release 里的：
+
+https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
+
+源文件是仓库根目录的 `missav-pc.user.js`。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、磁力列表与 NAS 迅雷，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。
+
 ## 已完成的功能
 
 ### 播放器叠加（全屏同样生效）
