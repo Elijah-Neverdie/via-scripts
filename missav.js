@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.18.5
+// @version      1.18.6
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -4075,15 +4075,27 @@
     }
     function openFallback(reason) {
       var copied = copyText(term);
-      navigateTab(tab, "https://so2.btsow.top/search?key=" + encodeURIComponent(term) + "&ap=1");
+      try {
+        if (typeof GM_setValue === "function") {
+          GM_setValue("btsow_pending_search", { code: term, at: Date.now() });
+        }
+      } catch (e) {}
+      try {
+        window.localStorage.setItem(
+          "via-missav-btsow_pending_search",
+          JSON.stringify({ code: term, at: Date.now() })
+        );
+      } catch (e2) {}
+      // 顶层 so2 常被拦；走 bt1 外壳，由脚本把 iframe 指到 /search?key=...
+      navigateTab(tab, "https://bt1.btsow.me/");
       toast(
-        (reason || "BTSOW 搜索后端暂时不可用") +
-          "。已打开搜索页" +
+        (reason || "正在打开 BTSOW") +
+          "。已通过入口页检索" +
           (copied ? "，番号已复制" : "") +
           "：" +
           term,
-        true,
-        14000
+        false,
+        10000
       );
       finish();
     }
@@ -4104,6 +4116,11 @@
         var origin = btsowOriginOf(url);
         probeBtsowOrigin(origin).then(function (state) {
           if (state === "ok" || state === "unknown") {
+            // so2 顶层常不可达，改走 bt1 外壳 + pending 检索
+            if (/so2\.btsow\.top|btsow\.top|bt[12]\.btsow\.me/i.test(String(origin || ""))) {
+              openFallback("正在打开 BTSOW");
+              return;
+            }
             navigateTab(tab, url);
             finish();
             return;

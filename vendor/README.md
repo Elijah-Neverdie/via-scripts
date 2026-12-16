@@ -1,6 +1,6 @@
 # 共享库来源
 
-`nas-xunlei-button.lib.js` 和 `btsow-cold.lib.js` 是从 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 原样复制的，不是第二份手写实现。当前副本来自 **2.4.2**（BTSOW 库；NAS 按钮库仍是 2.2.0）。2.4.2 在搜索路径探测失败时回退探测首页外壳，并同时适配两套官方 UI：
+`nas-xunlei-button.lib.js` 和 `btsow-cold.lib.js` 是从 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 原样复制的，不是第二份手写实现。当前副本来自 **2.4.3**（BTSOW 库；NAS 按钮库仍是 2.2.0）。2.4.3 在搜索路径探测失败时回退探测首页外壳，并同时适配两套官方 UI：
 
 - SPA：`btsow.yachts` / `lat` / `com` / `live`
 - Classic：`bt1.btsow.me` / `bt2.btsow.me` 外壳 + `so2.btsow.top` 真实源站

@@ -80,7 +80,7 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.4.2';
+  var VERSION = '2.4.3';
   var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
   // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
   var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
@@ -88,8 +88,11 @@
   var HOSTS_KEY = 'btsow_official_hosts';
   var ORIGIN_LS = 'via-missav-btsow_origin';
   var HOSTS_LS = 'via-missav-btsow_official_hosts';
+  var PENDING_KEY = 'btsow_pending_search';
+  var PENDING_LS = 'via-missav-btsow_pending_search';
   var HOSTS_TTL = 10 * 60 * 1000;
   var PROBE_PATH = '/search/btsow';
+  var SEARCH_ORIGIN = 'https://so2.btsow.top';
   var bootOptions = {};
   var hostsFlight = null;
   var resolveFlight = null;
@@ -1479,13 +1482,61 @@
     return !!shellOriginFromHtml(html);
   }
 
+  function readPendingSearch() {
+    var payload = null;
+    var raw = '';
+    try {
+      if (typeof GM_getValue === 'function') payload = GM_getValue(PENDING_KEY, null);
+    } catch (e) {}
+    if (!payload) {
+      try {
+        raw = window.localStorage.getItem(PENDING_LS) || '';
+        payload = raw ? JSON.parse(raw) : null;
+      } catch (e2) {
+        payload = null;
+      }
+    }
+    if (!payload || !payload.code) return null;
+    if (Date.now() - Number(payload.at || 0) > 2 * 60 * 1000) return null;
+    return payload;
+  }
+
+  function clearPendingSearch() {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(PENDING_KEY, null);
+    } catch (e) {}
+    try {
+      window.localStorage.removeItem(PENDING_LS);
+    } catch (e2) {}
+  }
+
+  function driveShellSearch(code) {
+    var iframe = document.querySelector('iframe');
+    var searchUrl;
+    if (!iframe || !code) return false;
+    searchUrl = buildSearchUrl(SEARCH_ORIGIN, code);
+    try {
+      iframe.setAttribute('src', searchUrl);
+      iframe.src = searchUrl;
+    } catch (e) {
+      return false;
+    }
+    return true;
+  }
+
   function jumpShellIfNeeded() {
+    var pending;
     var html;
     var origin;
-    var dest;
     var matched;
     var code;
+    // 顶层跳 so2 常失败；优先在 bt1 iframe 里打开搜索。
     if (!isShellDocument()) return false;
+    pending = readPendingSearch();
+    if (pending && driveShellSearch(pending.code)) {
+      clearPendingSearch();
+      return true;
+    }
     try { html = document.documentElement ? document.documentElement.innerHTML : ''; }
     catch (e) { html = ''; }
     origin = shellOriginFromHtml(html);
@@ -1494,17 +1545,9 @@
     if (matched) {
       try { code = decodeURIComponent(matched[1]); }
       catch (e0) { code = matched[1]; }
-      dest = buildSearchUrl(origin, code);
-    } else {
-      dest = origin.replace(/\/+$/, '') + (location.pathname || '/') + (location.search || '') + (location.hash || '');
+      if (driveShellSearch(code)) return true;
     }
-    if (typeof window.__btsowNavigate === 'function') {
-      window.__btsowNavigate(dest);
-      return true;
-    }
-    try { location.replace(dest); }
-    catch (e2) { location.href = dest; }
-    return true;
+    return false;
   }
 
   function arm() {
@@ -1513,11 +1556,15 @@
       if (scheduled) return;
       scheduled = true;
       window.setTimeout(function () {
+        var pending;
         scheduled = false;
+        pending = readPendingSearch();
+        if (pending) jumpShellIfNeeded();
         decorate(document);
       }, 60);
     }
     function boot() {
+      jumpShellIfNeeded();
       decorate(document);
       if (window.__btsowColdWatch || !document.documentElement) return;
       window.__btsowColdWatch = true;

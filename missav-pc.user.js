@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.5
-// @name:zh-CN   MissAV PC 辅助 1.1.5
+// @name         MissAV PC 辅助 1.1.6
+// @name:zh-CN   MissAV PC 辅助 1.1.6
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.1.5
+// @version      1.1.6
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -821,7 +821,7 @@
     } catch (e2) {}
   }
 
-  function btsowTakePending() {
+  function btsowPeekPending() {
     var raw = "";
     var payload = null;
     try {
@@ -835,38 +835,102 @@
         payload = null;
       }
     }
+    if (!payload || !payload.code) return null;
+    if (Date.now() - Number(payload.at || 0) > 2 * 60 * 1000) return null;
+    return payload;
+  }
+
+  function btsowTakePending() {
+    var payload = btsowPeekPending();
     try {
       if (typeof GM_setValue === "function") GM_setValue(BTSOW_PENDING_KEY, null);
     } catch (e3) {}
     try {
       window.localStorage.removeItem("via-missav-" + BTSOW_PENDING_KEY);
     } catch (e4) {}
-    if (!payload || !payload.code) return null;
-    if (Date.now() - Number(payload.at || 0) > 2 * 60 * 1000) return null;
     return payload;
   }
 
-  function btsowApplyPendingSearch() {
-    var pending = btsowTakePending();
-    var origin = "";
-    var dest;
-    if (!pending || !pending.code) return false;
-    if (btsowIsShellDocument()) {
-      origin = btsowShellOriginFromHtml(document.documentElement ? document.documentElement.innerHTML : "");
-    } else if (/^so2\.btsow\.top$/i.test(btsowNormalizeHost(location.hostname))) {
-      origin = BTSOW_SEARCH_ORIGIN;
-    } else if (/^bt[12]\.btsow\.me$/i.test(btsowNormalizeHost(location.hostname))) {
-      origin = BTSOW_SEARCH_ORIGIN;
-    }
-    if (!origin) return false;
-    dest = btsowBuildSearchUrl(origin, pending.code);
-    if ((location.href || "").replace(/\/+$/, "") === dest.replace(/\/+$/, "")) return false;
+  function btsowIsSo2Family(origin) {
+    var host = btsowNormalizeHost(origin);
+    return (
+      btsowHostIs(host, "so2.btsow.top") ||
+      btsowHostIs(host, "btsow.top") ||
+      btsowHostIs(host, "bt1.btsow.me") ||
+      btsowHostIs(host, "bt2.btsow.me") ||
+      /\.btsow\.top$/i.test(host)
+    );
+  }
+
+  /* 不少环境顶层打开 so2 会失败，但 bt1 外壳里的 iframe 可以加载 so2。 */
+  function btsowDriveShellSearch(code) {
+    var iframe;
+    var searchUrl;
+    var term = String(code || "").replace(/^\s+|\s+$/g, "");
+    if (!term) return false;
+    iframe = document.querySelector("iframe");
+    if (!iframe) return false;
+    searchUrl = btsowBuildSearchUrl(BTSOW_SEARCH_ORIGIN, term);
     try {
-      location.replace(dest);
+      iframe.setAttribute("src", searchUrl);
+      iframe.src = searchUrl;
     } catch (e) {
-      location.href = dest;
+      return false;
     }
     return true;
+  }
+
+  function btsowFillPageSearch(code) {
+    var term = String(code || "").replace(/^\s+|\s+$/g, "");
+    var input;
+    var buttons;
+    var i;
+    var btn;
+    if (!term) return false;
+    input =
+      document.querySelector('input[placeholder*="搜"]') ||
+      document.querySelector('input[type="search"]') ||
+      document.querySelector("input:not([type]), input[type='text']");
+    if (input) {
+      input.focus();
+      input.value = term;
+      try {
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      } catch (e) {}
+    }
+    buttons = document.querySelectorAll("button, a, [role='button']");
+    for (i = 0; i < buttons.length; i++) {
+      btn = buttons[i];
+      if (/立即搜索/.test(compactText(btn))) {
+        btn.click();
+        return true;
+      }
+    }
+    try {
+      location.href = btsowBuildSearchUrl(location.origin, term);
+      return true;
+    } catch (e2) {
+      return false;
+    }
+  }
+
+  function btsowApplyPendingSearch() {
+    var pending = btsowPeekPending();
+    var host = btsowNormalizeHost(location.hostname);
+    if (!pending || !pending.code) return false;
+    if (btsowIsShellDocument() || btsowHostIs(host, "bt1.btsow.me") || btsowHostIs(host, "bt2.btsow.me")) {
+      if (btsowDriveShellSearch(pending.code)) {
+        btsowTakePending();
+        return true;
+      }
+      return false;
+    }
+    if (btsowHostIs(host, "so2.btsow.top") || /\.btsow\.top$/i.test(host)) {
+      btsowTakePending();
+      return btsowFillPageSearch(pending.code);
+    }
+    return false;
   }
 
   function openBtsowSearch(code, done) {
@@ -876,25 +940,24 @@
     function finish() {
       if (typeof done === "function") done();
     }
-    function openFallback(reason) {
+    function openViaShell(reason) {
       var copied = copyText(term);
-      var searchUrl = btsowBuildSearchUrl(BTSOW_SEARCH_ORIGIN, term);
       btsowSavePending(term);
-      navigateTab(tab, searchUrl);
+      navigateTab(tab, BTSOW_ENTRY_ORIGIN + "/");
       toast(
-        (reason || "BTSOW 搜索后端暂时不可用") +
-          "。已打开搜索页" +
+        (reason || "正在打开 BTSOW") +
+          "。已通过入口页检索" +
           (copied ? "，番号已复制" : "") +
           "：" +
           term,
-        true,
-        14000
+        false,
+        10000
       );
       finish();
     }
     function fail(err) {
       var msg = (err && err.message) || "BTSOW 搜索失败";
-      openFallback(String(msg).indexOf("没有可用") !== -1 ? "BTSOW 搜索后端暂时不可用" : msg);
+      openViaShell(String(msg).indexOf("没有可用") !== -1 ? "BTSOW 直连不稳定" : msg);
     }
     function attempt(failedOrigin) {
       btsowResolveOrigin(failedOrigin ? { failedOrigin: failedOrigin, force: true } : {})
@@ -902,6 +965,11 @@
           if (!origin) throw new Error("没有可用的 BTSOW 搜索站");
           return btsowProbeHost(btsowNormalizeHost(origin), 0).then(function (alive) {
             if (alive) {
+              // so2 / bt 家族一律走 bt1 外壳，避免顶层打开 so2 被拦。
+              if (btsowIsSo2Family(alive)) {
+                openViaShell("正在打开 BTSOW");
+                return;
+              }
               btsowSavePending(term);
               navigateTab(tab, btsowBuildSearchUrl(alive, term));
               finish();
@@ -2589,7 +2657,7 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
   }
 
   function btsowIsShellDocument() {
-    var iframe = document.querySelector("iframe[src]");
+    var iframe = document.querySelector("iframe");
     var bodyText;
     if (!iframe) return false;
     if (document.querySelector(".data-list, .data-row, #bts-site-index, main.q-page, #magnetOpen, textarea.magnet-link")) {
@@ -2601,30 +2669,10 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
   }
 
   function btsowJumpShellIfNeeded() {
-    var origin;
-    var dest;
-    var matched;
-    var code;
+    // 不要顶层跳到 so2：很多网络环境直接打开 so2 失败，只能留在 bt1 里改 iframe。
     if (!btsowIsShellDocument()) return false;
-    origin = btsowShellOriginFromHtml(document.documentElement ? document.documentElement.innerHTML : "");
-    if (!origin || btsowNormalizeHost(origin) === btsowNormalizeHost(location.hostname)) return false;
-    matched = String(location.pathname || "").match(/^\/search\/([^/?#]+)/i);
-    if (matched) {
-      try {
-        code = decodeURIComponent(matched[1]);
-      } catch (e0) {
-        code = matched[1];
-      }
-      dest = btsowBuildSearchUrl(origin, code);
-    } else {
-      dest = origin.replace(/\/+$/, "") + (location.pathname || "/") + (location.search || "") + (location.hash || "");
-    }
-    try {
-      location.replace(dest);
-    } catch (e) {
-      location.href = dest;
-    }
-    return true;
+    if (btsowPeekPending()) return btsowApplyPendingSearch();
+    return false;
   }
 
   function btsowDecorate(scope) {
@@ -2671,10 +2719,20 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
   function startBtsow() {
     var scheduled = false;
     var waiter;
+    var pendingTries = 0;
+    var pendingTimer = 0;
     if (window.__btsowCold) return;
     window.__btsowCold = true;
     if (btsowApplyPendingSearch()) return;
     if (btsowJumpShellIfNeeded()) return;
+    if (btsowPeekPending()) {
+      pendingTimer = window.setInterval(function () {
+        pendingTries += 1;
+        if (btsowApplyPendingSearch() || pendingTries >= 50) {
+          window.clearInterval(pendingTimer);
+        }
+      }, 100);
+    }
 
     function schedule() {
       if (scheduled) return;
@@ -2682,12 +2740,14 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
       window.setTimeout(function () {
         scheduled = false;
         btsowDecorate(document);
+        if (btsowPeekPending()) btsowApplyPendingSearch();
       }, 60);
     }
 
     function boot() {
       if (!btsowInjectStyle()) return;
       btsowDecorate(document);
+      if (btsowPeekPending()) btsowApplyPendingSearch();
       new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
     }
 
