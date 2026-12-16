@@ -257,7 +257,9 @@ function checkSources() {
   const bundledMeta = metadata(bundled);
   const version = (meta.match(/@version\s+(\S+)/) || [])[1];
 
-  assert(version === "1.18.2", "unexpected version " + version);
+  assert(version === "1.18.3", "unexpected version " + version);
+  assert(via.indexOf("openBlankTab") !== -1, "BTSOW open should reserve a tab synchronously");
+  assert(via.indexOf("BTSOW 搜索后端暂时不可用") !== -1, "BTSOW fallback should explain backend outage");
   assert(via.indexOf("PROMO_CORNER_RE") !== -1, "Via should match corner promo ads like 黄果短剧");
   assert(via.indexOf("hidePromoCornerAds") !== -1, "Via should sweep promo corner ads by text");
   assert(readme.indexOf("**" + version + "**") !== -1, "README version should match @version");

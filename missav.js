@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.18.2
+// @version      1.18.3
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -51,6 +51,8 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_openInTab
+// @grant        GM_setClipboard
 // ==/UserScript==
 
 (function () {
@@ -3997,16 +3999,100 @@
     });
   }
 
+  function openBlankTab() {
+    var open;
+    if (typeof GM_openInTab === "function") return { type: "gm" };
+    if (typeof GM !== "undefined" && GM && typeof GM.openInTab === "function") return { type: "gm" };
+    try {
+      open = nativeOpen ? nativeOpen.call(window, "about:blank", "_blank") : window.open("about:blank", "_blank");
+    } catch (e) {
+      open = null;
+    }
+    return { type: "win", win: open };
+  }
+
+  function navigateTab(tab, url) {
+    var open;
+    if (!url) return;
+    if (typeof GM_openInTab === "function") open = GM_openInTab;
+    else if (typeof GM !== "undefined" && GM && typeof GM.openInTab === "function") open = GM.openInTab;
+    if (open) {
+      try {
+        open(url, { active: true, insert: true });
+      } catch (e) {
+        try {
+          open(url, true);
+        } catch (e2) {
+          openExternal(url);
+        }
+      }
+      if (tab && tab.win) {
+        try {
+          tab.win.close();
+        } catch (e3) {}
+      }
+      return;
+    }
+    if (tab && tab.win && !tab.win.closed) {
+      try {
+        tab.win.location.href = url;
+        try {
+          tab.win.focus();
+        } catch (e4) {}
+        return;
+      } catch (e5) {}
+    }
+    openExternal(url);
+  }
+
+  function copyText(text) {
+    text = String(text || "");
+    if (!text) return false;
+    try {
+      if (typeof GM_setClipboard === "function") {
+        GM_setClipboard(text, "text");
+        return true;
+      }
+    } catch (e) {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e2) {}
+    return false;
+  }
+
   /* searchUrl 给出当前可用官方站的 /search/番号。这个源站随后打不开时作废缓存并再查一次。 */
   function openBtsowSearch(code, done) {
     var cold = window.BtsowCold;
     var tried = {};
+    var term = String(code || "").replace(/^\s+|\s+$/g, "");
+    var tab = openBlankTab();
     function finish() {
       if (typeof done === "function") done();
     }
-    function fail(err) {
-      toast((err && err.message) || "BTSOW 搜索失败", true);
+    function openFallback(reason) {
+      var copied = copyText(term);
+      navigateTab(tab, "https://bt1.btsow.me/");
+      toast(
+        (reason || "BTSOW 搜索后端暂时不可用") +
+          "。已打开入口页" +
+          (copied ? "，番号已复制" : "") +
+          "，请手动搜索：" +
+          term,
+        true,
+        14000
+      );
       finish();
+    }
+    function fail(err) {
+      var msg = (err && err.message) || "BTSOW 搜索失败";
+      if (String(msg).indexOf("没有可用") !== -1 || String(msg).indexOf("搜索库没有加载") !== -1) {
+        openFallback(String(msg).indexOf("搜索库") !== -1 ? msg : "BTSOW 搜索后端暂时不可用");
+        return;
+      }
+      openFallback(msg);
     }
     function attempt() {
       if (!cold || typeof cold.searchUrl !== "function") {
@@ -4017,7 +4103,7 @@
         var origin = btsowOriginOf(url);
         probeBtsowOrigin(origin).then(function (state) {
           if (state === "ok" || state === "unknown") {
-            openExternal(url);
+            navigateTab(tab, url);
             finish();
             return;
           }

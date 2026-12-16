@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.2
-// @name:zh-CN   MissAV PC 辅助 1.1.2
+// @name         MissAV PC 辅助 1.1.3
+// @name:zh-CN   MissAV PC 辅助 1.1.3
 // @namespace    missav-pc-extra
-// @version      1.1.2
+// @version      1.1.3
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -53,6 +53,8 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_openInTab
+// @grant        GM_setClipboard
 // ==/UserScript==
 
 (function () {
@@ -254,8 +256,10 @@
   var BTSOW_HOSTS_KEY = "btsow_official_hosts";
   var BTSOW_HOSTS_TTL = 10 * 60 * 1000;
   var BTSOW_PROBE_PATH = "/search/btsow";
+  var BTSOW_ENTRY_ORIGIN = "https://bt1.btsow.me";
   var btsowHostsFlight = null;
   var btsowResolveFlight = null;
+  var btsowDeadHosts = {};
 
   function btsowGm() {
     if (typeof GM_xmlhttpRequest === "function") return GM_xmlhttpRequest;
@@ -540,6 +544,16 @@
     return btsowHostsFlight;
   }
 
+  function btsowMarkDead(host) {
+    host = btsowNormalizeHost(host);
+    if (host) btsowDeadHosts[host] = Date.now();
+  }
+
+  function btsowIsDead(host) {
+    var at = btsowDeadHosts[btsowNormalizeHost(host)];
+    return at && Date.now() - at < 10 * 60 * 1000;
+  }
+
   function btsowFollowShellOrApp(host, hops, text) {
     var shellOrigin;
     var nextHost;
@@ -548,6 +562,7 @@
       shellOrigin = btsowShellOriginFromHtml(text);
       nextHost = btsowNormalizeHost(shellOrigin);
       if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return Promise.resolve("");
+      if (btsowIsDead(nextHost)) return Promise.resolve("");
       return btsowProbeHost(nextHost, hops + 1);
     }
     return Promise.resolve("");
@@ -558,7 +573,8 @@
     var requestUrl = "https://" + host + probePath;
     var triedHome = probePath === "/";
     if (hops > 5 || !host || btsowIsPortalHost(host)) return Promise.resolve("");
-    return btsowHttpGet(requestUrl, 8000).then(
+    if (btsowIsDead(host)) return Promise.resolve("");
+    return btsowHttpGet(requestUrl, 5000).then(
       function (r) {
         var status = Number(r.status) || 0;
         var finalHost = btsowNormalizeHost(r.finalUrl);
@@ -589,10 +605,12 @@
           });
         }
         if (!triedHome) return btsowProbeHost(host, hops, "/");
+        btsowMarkDead(host);
         return "";
       },
       function () {
         if (!triedHome) return btsowProbeHost(host, hops, "/");
+        btsowMarkDead(host);
         return "";
       }
     );
@@ -703,24 +721,94 @@
     }, 0);
   }
 
+  function openBlankTab() {
+    var open;
+    if (typeof GM_openInTab === "function") return { type: "gm" };
+    if (typeof GM !== "undefined" && GM && typeof GM.openInTab === "function") return { type: "gm" };
+    try {
+      open = window.open("about:blank", "_blank");
+    } catch (e) {
+      open = null;
+    }
+    return { type: "win", win: open };
+  }
+
+  function navigateTab(tab, url) {
+    var open;
+    if (!url) return;
+    if (typeof GM_openInTab === "function") open = GM_openInTab;
+    else if (typeof GM !== "undefined" && GM && typeof GM.openInTab === "function") open = GM.openInTab;
+    if (open) {
+      try {
+        open(url, { active: true, insert: true });
+      } catch (e) {
+        try {
+          open(url, true);
+        } catch (e2) {
+          openExternal(url);
+        }
+      }
+      if (tab && tab.win) {
+        try {
+          tab.win.close();
+        } catch (e3) {}
+      }
+      return;
+    }
+    if (tab && tab.win && !tab.win.closed) {
+      try {
+        tab.win.location.href = url;
+        try {
+          tab.win.focus();
+        } catch (e4) {}
+        return;
+      } catch (e5) {}
+    }
+    openExternal(url);
+  }
+
+  function copyText(text) {
+    text = String(text || "");
+    if (!text) return;
+    try {
+      if (typeof GM_setClipboard === "function") {
+        GM_setClipboard(text, "text");
+        return true;
+      }
+    } catch (e) {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e2) {}
+    return false;
+  }
+
   function openBtsowSearch(code, done) {
     var tried = {};
+    var tab = openBlankTab();
+    var term = String(code || "").replace(/^\s+|\s+$/g, "");
     function finish() {
       if (typeof done === "function") done();
     }
-    function openShellHome() {
-      openExternal("https://bt1.btsow.me/");
-      toast("BTSOW 搜索后端暂时不可用。已打开入口页，请手动搜索：" + code, true, 12000);
+    function openFallback(reason) {
+      var copied = copyText(term);
+      navigateTab(tab, BTSOW_ENTRY_ORIGIN + "/");
+      toast(
+        (reason || "BTSOW 搜索后端暂时不可用") +
+          "。已打开入口页" +
+          (copied ? "，番号已复制" : "") +
+          "，请手动搜索：" +
+          term,
+        true,
+        14000
+      );
       finish();
     }
     function fail(err) {
       var msg = (err && err.message) || "BTSOW 搜索失败";
-      if (String(msg).indexOf("没有可用") !== -1) {
-        openShellHome();
-        return;
-      }
-      toast(msg, true);
-      finish();
+      openFallback(String(msg).indexOf("没有可用") !== -1 ? "BTSOW 搜索后端暂时不可用" : msg);
     }
     function attempt(failedOrigin) {
       btsowResolveOrigin(failedOrigin ? { failedOrigin: failedOrigin, force: true } : {})
@@ -728,7 +816,7 @@
           if (!origin) throw new Error("没有可用的 BTSOW 搜索站");
           return btsowProbeHost(btsowNormalizeHost(origin), 0).then(function (alive) {
             if (alive) {
-              openExternal(alive.replace(/\/+$/, "") + "/search/" + encodeURIComponent(code));
+              navigateTab(tab, alive.replace(/\/+$/, "") + "/search/" + encodeURIComponent(term));
               finish();
               return;
             }

@@ -1,6 +1,6 @@
 # MissAV Via 辅助
 
-给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.18.2**。
+给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.18.3**。
 
 脚本不再接管网站的播放器：控制条、清晰度、下载图标、亮度音量和拖动进度全部使用网站和 Via 自带的功能（代码里保留旧的整套改造开关 `PLAYER_CONTROLS_ENABLED`，默认关闭）。在原生播放器之上只叠加两样东西：左中右三分区双击，以及 5m / 3m / 1m 快进快退按钮。磁力列表和 BTSOW 页面上的 NAS 迅雷按钮、性冷淡排版来自 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 的两个库，在发布时打进安装包，不再在本仓库里维护第二份。
 
@@ -18,7 +18,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 
 https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
 
-源文件是仓库根目录的 `missav-pc.user.js`，当前版本 **1.1.2**（油猴里显示为「MissAV PC 辅助 1.1.2」）。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、磁力列表与 NAS 迅雷、右下角悬浮广告屏蔽，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。
+源文件是仓库根目录的 `missav-pc.user.js`，当前版本 **1.1.3**（油猴里显示为「MissAV PC 辅助 1.1.3」）。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、磁力列表与 NAS 迅雷、右下角悬浮广告屏蔽，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。搜索后端全挂时会打开入口页并复制番号，避免只弹「没有可用」。
 
 ## 已完成的功能
 
