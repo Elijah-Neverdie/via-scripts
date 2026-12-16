@@ -1,13 +1,14 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.3
-// @name:zh-CN   MissAV PC 辅助 1.1.3
-// @namespace    missav-pc-extra
-// @version      1.1.3
+// @name         MissAV PC 辅助 1.1.4
+// @name:zh-CN   MissAV PC 辅助 1.1.4
+// @namespace    https://github.com/Elijah-Neverdie/via-scripts
+// @version      1.1.4
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
-// @author       local
+// @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
 // @downloadURL  https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
+// @installURL   https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
 // @match        *://missav.ai/*
 // @match        *://*.missav.ai/*
 // @match        *://missav.com/*
@@ -257,6 +258,8 @@
   var BTSOW_HOSTS_TTL = 10 * 60 * 1000;
   var BTSOW_PROBE_PATH = "/search/btsow";
   var BTSOW_ENTRY_ORIGIN = "https://bt1.btsow.me";
+  var BTSOW_SEARCH_ORIGIN = "https://so2.btsow.top";
+  var BTSOW_PENDING_KEY = "btsow_pending_search";
   var btsowHostsFlight = null;
   var btsowResolveFlight = null;
   var btsowDeadHosts = {};
@@ -769,7 +772,7 @@
 
   function copyText(text) {
     text = String(text || "");
-    if (!text) return;
+    if (!text) return false;
     try {
       if (typeof GM_setClipboard === "function") {
         GM_setClipboard(text, "text");
@@ -785,6 +788,69 @@
     return false;
   }
 
+  function btsowSearchPath(code) {
+    return "/search/" + encodeURIComponent(String(code || "").replace(/^\s+|\s+$/g, ""));
+  }
+
+  function btsowSavePending(code) {
+    var payload = { code: String(code || "").replace(/^\s+|\s+$/g, ""), at: Date.now() };
+    if (!payload.code) return;
+    try {
+      if (typeof GM_setValue === "function") GM_setValue(BTSOW_PENDING_KEY, payload);
+    } catch (e) {}
+    try {
+      window.localStorage.setItem("via-missav-" + BTSOW_PENDING_KEY, JSON.stringify(payload));
+    } catch (e2) {}
+  }
+
+  function btsowTakePending() {
+    var raw = "";
+    var payload = null;
+    try {
+      if (typeof GM_getValue === "function") payload = GM_getValue(BTSOW_PENDING_KEY, null);
+    } catch (e) {}
+    if (!payload) {
+      try {
+        raw = window.localStorage.getItem("via-missav-" + BTSOW_PENDING_KEY) || "";
+        payload = raw ? JSON.parse(raw) : null;
+      } catch (e2) {
+        payload = null;
+      }
+    }
+    try {
+      if (typeof GM_setValue === "function") GM_setValue(BTSOW_PENDING_KEY, null);
+    } catch (e3) {}
+    try {
+      window.localStorage.removeItem("via-missav-" + BTSOW_PENDING_KEY);
+    } catch (e4) {}
+    if (!payload || !payload.code) return null;
+    if (Date.now() - Number(payload.at || 0) > 2 * 60 * 1000) return null;
+    return payload;
+  }
+
+  function btsowApplyPendingSearch() {
+    var pending = btsowTakePending();
+    var origin = "";
+    var dest;
+    if (!pending || !pending.code) return false;
+    if (btsowIsShellDocument()) {
+      origin = btsowShellOriginFromHtml(document.documentElement ? document.documentElement.innerHTML : "");
+    } else if (/^so2\.btsow\.top$/i.test(btsowNormalizeHost(location.hostname))) {
+      origin = BTSOW_SEARCH_ORIGIN;
+    } else if (/^bt[12]\.btsow\.me$/i.test(btsowNormalizeHost(location.hostname))) {
+      origin = BTSOW_SEARCH_ORIGIN;
+    }
+    if (!origin) return false;
+    dest = origin.replace(/\/+$/, "") + btsowSearchPath(pending.code);
+    if ((location.href || "").replace(/\/+$/, "") === dest.replace(/\/+$/, "")) return false;
+    try {
+      location.replace(dest);
+    } catch (e) {
+      location.href = dest;
+    }
+    return true;
+  }
+
   function openBtsowSearch(code, done) {
     var tried = {};
     var tab = openBlankTab();
@@ -794,12 +860,14 @@
     }
     function openFallback(reason) {
       var copied = copyText(term);
-      navigateTab(tab, BTSOW_ENTRY_ORIGIN + "/");
+      var searchUrl = BTSOW_SEARCH_ORIGIN + btsowSearchPath(term);
+      btsowSavePending(term);
+      navigateTab(tab, searchUrl);
       toast(
         (reason || "BTSOW 搜索后端暂时不可用") +
-          "。已打开入口页" +
+          "。已打开搜索页" +
           (copied ? "，番号已复制" : "") +
-          "，请手动搜索：" +
+          "：" +
           term,
         true,
         14000
@@ -816,7 +884,8 @@
           if (!origin) throw new Error("没有可用的 BTSOW 搜索站");
           return btsowProbeHost(btsowNormalizeHost(origin), 0).then(function (alive) {
             if (alive) {
-              navigateTab(tab, alive.replace(/\/+$/, "") + "/search/" + encodeURIComponent(term));
+              btsowSavePending(term);
+              navigateTab(tab, alive.replace(/\/+$/, "") + btsowSearchPath(term));
               finish();
               return;
             }
@@ -2574,6 +2643,7 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
     var waiter;
     if (window.__btsowCold) return;
     window.__btsowCold = true;
+    if (btsowApplyPendingSearch()) return;
     if (btsowJumpShellIfNeeded()) return;
 
     function schedule() {

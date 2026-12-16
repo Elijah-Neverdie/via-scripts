@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
-// @namespace    missav-via-extra-button
-// @version      1.18.3
+// @namespace    https://github.com/Elijah-Neverdie/via-scripts
+// @version      1.18.4
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
-// @author       local
+// @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
 // @downloadURL  https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
+// @installURL   https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
 // @match        *://missav.ai/*
 // @match        *://*.missav.ai/*
 // @match        *://missav.com/*
@@ -4074,12 +4075,12 @@
     }
     function openFallback(reason) {
       var copied = copyText(term);
-      navigateTab(tab, "https://bt1.btsow.me/");
+      navigateTab(tab, "https://so2.btsow.top/search/" + encodeURIComponent(term));
       toast(
         (reason || "BTSOW 搜索后端暂时不可用") +
-          "。已打开入口页" +
+          "。已打开搜索页" +
           (copied ? "，番号已复制" : "") +
-          "，请手动搜索：" +
+          "：" +
           term,
         true,
         14000
