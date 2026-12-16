@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.18.7
+// @version      1.18.8
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -4087,7 +4087,13 @@
         );
       } catch (e2) {}
       // 顶层 so2 常被拦；走 bt1 外壳，由脚本把 iframe 指到 /search?key=...
-      navigateTab(tab, "https://bt1.btsow.me/");
+      // 带 q= 与时间戳，避免复用已打开的 bt1 首页导致 pending 不生效。
+      navigateTab(
+        tab,
+        cold && typeof cold.entryUrl === "function"
+          ? cold.entryUrl(term)
+          : "https://bt1.btsow.me/?q=" + encodeURIComponent(term) + "&_=" + Date.now()
+      );
       toast(
         (reason || "正在打开 BTSOW") +
           "。已通过入口页检索" +

@@ -80,7 +80,7 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.4.4';
+  var VERSION = '2.4.5';
   var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
   // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
   var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
@@ -93,6 +93,7 @@
   var HOSTS_TTL = 10 * 60 * 1000;
   var PROBE_PATH = '/search/btsow';
   var SEARCH_ORIGIN = 'https://so2.btsow.top';
+  var ENTRY_ORIGIN = 'https://bt1.btsow.me';
   var bootOptions = {};
   var hostsFlight = null;
   var resolveFlight = null;
@@ -1510,6 +1511,30 @@
     } catch (e2) {}
   }
 
+  /* 浏览器已打开 bt1 首页时，再打开同一 URL 常复用旧标签不刷新。
+     番号进查询串 + 时间戳，强制新导航后由外壳脚本驱 iframe。 */
+  function entryUrl(code) {
+    var term = String(code || '').replace(/^\s+|\s+$/g, '');
+    return ENTRY_ORIGIN + '/?q=' + encodeURIComponent(term) + '&_=' + Date.now();
+  }
+
+  function codeFromLocation() {
+    var params;
+    var code;
+    var matched;
+    try {
+      params = new URLSearchParams(location.search || '');
+      code = params.get('q') || params.get('key') || '';
+      if (code) return String(code).replace(/^\s+|\s+$/g, '');
+    } catch (e) {}
+    matched = String(location.pathname || '').match(/^\/search\/([^/?#]+)/i);
+    if (matched) {
+      try { return decodeURIComponent(matched[1]).replace(/^\s+|\s+$/g, ''); }
+      catch (e2) { return String(matched[1] || '').replace(/^\s+|\s+$/g, ''); }
+    }
+    return '';
+  }
+
   function driveShellSearch(code) {
     var iframe = document.querySelector('iframe');
     var searchUrl;
@@ -1571,26 +1596,18 @@
 
   function jumpShellIfNeeded() {
     var pending;
-    var html;
-    var origin;
-    var matched;
     var code;
+    var host = pageHost();
     // 顶层跳 so2 常失败；优先在 bt1 iframe 里打开搜索。
-    if (!isShellDocument()) return false;
+    // bt1/bt2 即使外壳特征不明显（翻译浮层等）也按主机名驱 iframe。
+    if (!(isShellDocument() || hostIs(host, 'bt1.btsow.me') || hostIs(host, 'bt2.btsow.me'))) {
+      return false;
+    }
     pending = readPendingSearch();
-    if (pending && driveShellSearch(pending.code)) {
+    code = (pending && pending.code) || codeFromLocation();
+    if (code && driveShellSearch(code)) {
       clearPendingSearch();
       return true;
-    }
-    try { html = document.documentElement ? document.documentElement.innerHTML : ''; }
-    catch (e) { html = ''; }
-    origin = shellOriginFromHtml(html);
-    if (!origin || normalizeHost(origin) === pageHost()) return false;
-    matched = String(location.pathname || '').match(/^\/search\/([^/?#]+)/i);
-    if (matched) {
-      try { code = decodeURIComponent(matched[1]); }
-      catch (e0) { code = matched[1]; }
-      if (driveShellSearch(code)) return true;
     }
     return false;
   }
@@ -1652,6 +1669,7 @@
     resolveAvailableBtsowOrigin: resolveAvailableBtsowOrigin,
     searchUrl: searchUrl,
     buildSearchUrl: buildSearchUrl,
+    entryUrl: entryUrl,
     invalidateOrigin: invalidateOrigin,
     magnetFromAnchor: magnetFromAnchor
   };
