@@ -80,7 +80,7 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.4.5';
+  var VERSION = '2.4.6';
   var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
   // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
   var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
@@ -1511,17 +1511,25 @@
     } catch (e2) {}
   }
 
-  /* 浏览器已打开 bt1 首页时，再打开同一 URL 常复用旧标签不刷新。
-     番号进查询串 + 时间戳，强制新导航后由外壳脚本驱 iframe。 */
+  /* 外壳会把 pathname+search 拼到 so2。?q= 会变成 so2/?q= 空白页。
+     番号放 hash，外壳仍打开 so2/，再由脚本切到 /search?key=。 */
   function entryUrl(code) {
     var term = String(code || '').replace(/^\s+|\s+$/g, '');
-    return ENTRY_ORIGIN + '/?q=' + encodeURIComponent(term) + '&_=' + Date.now();
+    return ENTRY_ORIGIN + '/#q=' + encodeURIComponent(term) + '&_=' + Date.now();
   }
 
   function codeFromLocation() {
     var params;
     var code;
     var matched;
+    var hash = String(location.hash || '').replace(/^#/, '');
+    if (hash) {
+      try {
+        params = new URLSearchParams(hash);
+        code = params.get('q') || params.get('key') || '';
+        if (code) return String(code).replace(/^\s+|\s+$/g, '');
+      } catch (e0) {}
+    }
     try {
       params = new URLSearchParams(location.search || '');
       code = params.get('q') || params.get('key') || '';
@@ -1550,6 +1558,9 @@
     function isSearchSrc(src) {
       return /so2\.btsow\.top\/search\?key=/i.test(src) && src.indexOf(encodeURIComponent(term)) !== -1;
     }
+    function isHomeSrc(src) {
+      return /^https?:\/\/so2\.btsow\.top\/?$/i.test(String(src || '').split('#')[0]);
+    }
     function goSearch() {
       if (!iframe) return;
       step = 2;
@@ -1565,7 +1576,7 @@
     if (!iframe || !term) return false;
     searchUrl = buildSearchUrl(SEARCH_ORIGIN, term);
     if (isSearchSrc(currentSrc())) return true;
-    if (/so2\.btsow\.top\/?$/i.test(currentSrc().replace(/\/+$/, '') + '/') || currentSrc().indexOf(homeUrl) === 0) {
+    if (isHomeSrc(currentSrc())) {
       goSearch();
     } else {
       step = 1;

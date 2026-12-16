@@ -3,5 +3,5 @@
 # ref may be a commit, branch, or tag of Elijah-Neverdie/bts_web_tool.
 repo: https://github.com/Elijah-Neverdie/bts_web_tool
 branch: main
-commit: e5219d150ae913f73eea2042759886185ab463cd
+commit: 5ef52ad3adc04d303857fb736d89a99bc7dc56ff
 files: lib/btsow-cold.lib.js lib/nas-xunlei-button.lib.js

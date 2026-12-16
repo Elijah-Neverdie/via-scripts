@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.8
-// @name:zh-CN   MissAV PC 辅助 1.1.8
+// @name         MissAV PC 辅助 1.1.9
+// @name:zh-CN   MissAV PC 辅助 1.1.9
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.1.8
+// @version      1.1.9
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -810,23 +810,27 @@
     return "/search?key=" + encodeURIComponent(String(code || "").replace(/^\s+|\s+$/g, "")) + "&ap=1";
   }
 
-  /* Edge / Chrome 已打开 bt1.btsow.me/ 时，再 open 同一 URL 常复用旧标签且不刷新，
-     pending 轮询早已结束。把番号写进查询串并加时间戳，强制新导航后再驱 iframe。 */
+  /* 外壳 jQuery 会把 location.pathname + location.search 拼到 so2 上。
+     ?q= 会变成 so2/?q=番号，不是搜索页，iframe 空白。
+     番号放 hash：外壳仍打开 so2/，脚本再把 iframe 指到 /search?key=。
+     hash 带时间戳，避免复用已经打开的 bt1 首页。 */
   function btsowEntryUrl(code) {
     var term = String(code || "").replace(/^\s+|\s+$/g, "");
-    return (
-      BTSOW_ENTRY_ORIGIN +
-      "/?q=" +
-      encodeURIComponent(term) +
-      "&_=" +
-      Date.now()
-    );
+    return BTSOW_ENTRY_ORIGIN + "/#q=" + encodeURIComponent(term) + "&_=" + Date.now();
   }
 
   function btsowCodeFromLocation() {
     var params;
     var code;
     var matched;
+    var hash = String(location.hash || "").replace(/^#/, "");
+    if (hash) {
+      try {
+        params = new URLSearchParams(hash);
+        code = params.get("q") || params.get("key") || "";
+        if (code) return String(code).replace(/^\s+|\s+$/g, "");
+      } catch (e0) {}
+    }
     try {
       params = new URLSearchParams(location.search || "");
       code = params.get("q") || params.get("key") || "";
@@ -912,6 +916,9 @@
     function isSearchSrc(src) {
       return /so2\.btsow\.top\/search\?key=/i.test(src) && src.indexOf(encodeURIComponent(term)) !== -1;
     }
+    function isHomeSrc(src) {
+      return /^https?:\/\/so2\.btsow\.top\/?$/i.test(String(src || "").split("#")[0]);
+    }
     function goSearch() {
       if (!iframe) return;
       step = 2;
@@ -940,7 +947,8 @@
     if (!iframe) return false;
     searchUrl = btsowBuildSearchUrl(BTSOW_SEARCH_ORIGIN, term);
     if (isSearchSrc(currentSrc())) return true;
-    if (/so2\.btsow\.top\/?$/i.test(currentSrc().replace(/\/+$/, "") + "/") || currentSrc().indexOf(homeUrl) === 0) {
+    // 只有真正的 so2/ 才直接切搜索。so2/?q= 是外壳误转发，必须先回首页。
+    if (isHomeSrc(currentSrc())) {
       goSearch();
     } else {
       goHomeThenSearch();
@@ -2803,23 +2811,28 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
     });
   }
 
+  function btsowWatchShellSearch() {
+    var pendingTries = 0;
+    var pendingTimer = 0;
+    if (!(btsowPeekPending() || btsowCodeFromLocation())) return;
+    if (btsowApplyPendingSearch()) return;
+    pendingTimer = window.setInterval(function () {
+      pendingTries += 1;
+      if (btsowApplyPendingSearch() || pendingTries >= 80) {
+        window.clearInterval(pendingTimer);
+      }
+    }, 100);
+  }
+
   function startBtsow() {
     var scheduled = false;
     var waiter;
-    var pendingTries = 0;
-    var pendingTimer = 0;
+    // 另一份脚本可能先占了 __btsowCold，但仍要在本页把 iframe 指到搜索。
+    btsowWatchShellSearch();
     if (window.__btsowCold) return;
     window.__btsowCold = true;
     if (btsowApplyPendingSearch()) return;
     if (btsowJumpShellIfNeeded()) return;
-    if (btsowPeekPending() || btsowCodeFromLocation()) {
-      pendingTimer = window.setInterval(function () {
-        pendingTries += 1;
-        if (btsowApplyPendingSearch() || pendingTries >= 50) {
-          window.clearInterval(pendingTimer);
-        }
-      }, 100);
-    }
 
     function schedule() {
       if (scheduled) return;

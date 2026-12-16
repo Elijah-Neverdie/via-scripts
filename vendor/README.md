@@ -1,6 +1,6 @@
 # 共享库来源
 
-`nas-xunlei-button.lib.js` 和 `btsow-cold.lib.js` 是从 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 原样复制的，不是第二份手写实现。当前副本来自 **2.4.5**（BTSOW 库；NAS 按钮库仍是 2.2.0）。2.4.5 打开 bt1 外壳时带 `?q=番号` 防复用旧标签；并同时适配两套官方 UI：
+`nas-xunlei-button.lib.js` 和 `btsow-cold.lib.js` 是从 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 原样复制的，不是第二份手写实现。当前副本来自 **2.4.6**（BTSOW 库；NAS 按钮库仍是 2.2.0）。2.4.6 把番号放在 bt1 的 `#q=`，避免外壳把查询串拼成空白的 `so2/?q=`；并同时适配两套官方 UI：
 
 - SPA：`btsow.yachts` / `lat` / `com` / `live`
 - Classic：`bt1.btsow.me` / `bt2.btsow.me` 外壳 + `so2.btsow.top` 真实源站
