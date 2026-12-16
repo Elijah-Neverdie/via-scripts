@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.17.0
+// @version      1.18.0
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -25,12 +25,26 @@
 // @match        *://*.btsow.live/*
 // @match        *://btsow.yachts/*
 // @match        *://*.btsow.yachts/*
+// @match        *://bt1.btsow.me/*
+// @match        *://*.bt1.btsow.me/*
+// @match        *://bt2.btsow.me/*
+// @match        *://*.bt2.btsow.me/*
+// @match        *://*.btsow.me/*
+// @match        *://so2.btsow.top/*
+// @match        *://*.so2.btsow.top/*
+// @match        *://*.btsow.top/*
+// @match        *://btsow.top/*
 // @run-at       document-start
 // @connect      tellme.pw
 // @connect      btsow.lat
 // @connect      btsow.com
 // @connect      btsow.live
 // @connect      btsow.yachts
+// @connect      btsow.icu
+// @connect      bt1.btsow.me
+// @connect      bt2.btsow.me
+// @connect      so2.btsow.top
+// @connect      *.btsow.top
 // @connect      10.10.10.10
 // @connect      10.144.0.1
 // @connect      *
@@ -5047,7 +5061,7 @@
       host = "";
     }
     if (window.BtsowCold && typeof window.BtsowCold.isHost === "function") return window.BtsowCold.isHost(host);
-    return /(^|\.)btsow\.(lat|com|live|yachts)$/i.test(host);
+    return /(^|\.)btsow\.(lat|com|live|yachts|me|top)$/i.test(host);
   }
 
   if (usesBtsowPage()) {

@@ -13,25 +13,43 @@
  *   // @match    *://*.btsow.com/*
  *   // @match    *://btsow.live/*
  *   // @match    *://*.btsow.live/*
+ *   // @match    *://bt1.btsow.me/*
+ *   // @match    *://*.bt1.btsow.me/*
+ *   // @match    *://bt2.btsow.me/*
+ *   // @match    *://*.bt2.btsow.me/*
+ *   // @match    *://*.btsow.me/*
+ *   // @match    *://so2.btsow.top/*
+ *   // @match    *://*.so2.btsow.top/*
+ *   // @match    *://*.btsow.top/*
+ *   // @match    *://btsow.top/*
  *   // @connect  tellme.pw
+ *   // @connect  btsow.icu
  *   // @connect  btsow.yachts
  *   // @connect  *.btsow.yachts
  *   // @connect  btsow.lat
  *   // @connect  btsow.com
  *   // @connect  btsow.live
+ *   // @connect  bt1.btsow.me
+ *   // @connect  bt2.btsow.me
+ *   // @connect  so2.btsow.top
+ *   // @connect  *.btsow.top
  *   // @connect  *
  *   // @grant    GM_xmlhttpRequest
  *   // @grant    GM_getValue
  *   // @grant    GM_setValue
  *   // 再加上 nas-xunlei-button.lib.js 头部列出的 NAS 授权。
  *
- * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准。2026-12-11 这一页列出
- * btsow.yachts 与 btsow.com。btsow.yachts 的首页和 /search/btsow 都返回应用
- * （页面里有 bts.min.js）；btsow.com 会跳到 btsow.yachts。内置候选仍保留
- * btsow.lat 与 btsow.live。这次检查里 btsow.lat 连不上（broken pipe），
- * 探测和四个域名一起立刻开始，不必等防走失页。
- * 可用搜索站必须自己返回 BTSOW 应用（页面里有 bts.min.js），最终主机也不能是
- * tellme.pw。防走失页上没列出的第三方镜像不会被当成官方域名。
+ * 两套官方 UI：
+ *   1) SPA（Quasar）：btsow.yachts / lat / com / live 等，页面有 bts.min.js，
+ *      搜索行是 .data-row，详情是 /magnet/detail/{hash} + textarea.magnet-link。
+ *   2) Classic（Bootstrap）：bt1.btsow.me / bt2.btsow.me 只是 iframe 外壳，真正应用在
+ *      so2.btsow.top（或同类 *.btsow.top）。搜索行是 .data-list > .row，详情是
+ *      /magnet/detail/hash/{hash} + a#magnetOpen。打开外壳时会跳到 iframe 里的源站。
+ *
+ * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准，并同时参考 https://btsow.icu/。
+ * 内置候选包含 SPA 四个域名，以及 bt1.btsow.me / bt2.btsow.me / so2.btsow.top。
+ * 可用搜索站必须自己返回 BTSOW 应用（SPA：bts.min.js；Classic：magnet/detail/hash 或
+ * #magnetOpen / $APP_VIEW_URL）。外壳页和 tellme.pw / btsow.icu 不会被当成源站。
  *
  *   startBtsow()
  *   BtsowCold.start({ mountNas: fn, mountRowNas: fn })
@@ -46,9 +64,9 @@
  * resolveAvailableBtsowOrigin / searchUrl：
  *   1. 已有成功过的源站就直接用（GM 键 btsow_origin，否则 localStorage via-missav-btsow_origin）。
  *      不按时间过期，直到调用方确认它失效。
- *   2. 否则立刻并行探测内置候选，以及缓存里的官方主机。不等 tellme.pw。
- *   3. 同时刷新 https://tellme.pw/btsow 。列表里多出来的官方主机会加入同一次竞速，
- *      但不能挡住已经成功的探测。
+ *   2. 否则立刻并行探测内置候选，以及缓存里的官方主机。不等防走失页。
+ *   3. 同时刷新 tellme.pw/btsow 与 btsow.icu。列表里多出来的官方主机会加入同一次竞速，
+ *      但不能挡住已经成功的探测。探测到 iframe 外壳时，会继续探测外壳里的真实源站。
  *   4. 第一个确认能打开搜索应用的源站胜出，其余探测会中止。搜索地址是 https://{origin}/search/{code}。
  *   5. 把胜出的源站写回缓存。以后失败时传 { failedOrigin: origin }，丢掉缓存并重新并行探测。
  *
@@ -62,11 +80,10 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.3.0';
-  var PORTAL_URL = 'https://tellme.pw/btsow';
-  // 写死的官方候选。tellme.pw/btsow 在 2026-12-11 列出 btsow.yachts 与 btsow.com；
-  // btsow.lat、btsow.live 仍保留。探测和这四个域名一起立刻开始，不必先等防走失页。
-  var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live'];
+  var VERSION = '2.4.0';
+  var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
+  // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
+  var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
   var ORIGIN_KEY = 'btsow_origin';
   var HOSTS_KEY = 'btsow_official_hosts';
   var ORIGIN_LS = 'via-missav-btsow_origin';
@@ -639,6 +656,78 @@
 "  flex: 1 1 auto;",
 "  min-width: 0;",
 "}",
+
+"html.btsow-cold .data-list > .row {",
+"  align-items: baseline !important;",
+"  background: transparent !important;",
+"  border: none !important;",
+"  border-bottom: 1px solid #e3e0d8 !important;",
+"  margin: 0 !important;",
+"  padding: 15px 0 !important;",
+"  display: grid !important;",
+"  grid-template-columns: minmax(0, 1fr) 6.5rem 8.75rem;",
+"  column-gap: 2.5rem;",
+"}",
+"html.btsow-cold .data-list > .row.hidden-xs:not(:has(a[href*=\"/magnet/detail/\"])) {",
+"  display: grid !important;",
+"  border-bottom: 1px solid #1c1b19 !important;",
+"  padding-top: 18px !important;",
+"  padding-bottom: 8px !important;",
+"}",
+"html.btsow-cold .data-list > .row > a[href*=\"/magnet/detail/\"] {",
+"  display: contents;",
+"}",
+"html.btsow-cold .data-list > .row > .size,",
+"html.btsow-cold .data-list > .row > .date {",
+"  text-align: right !important;",
+"}",
+"html.btsow-cold .navbar,",
+"html.btsow-cold .navbar-inverse,",
+"html.btsow-cold .navbar-default,",
+"html.btsow-cold .top-bar,",
+"html.btsow-cold .top-search-bar {",
+"  background: #f3f2ee !important;",
+"  border: none !important;",
+"  border-bottom: 1px solid #1c1b19 !important;",
+"  box-shadow: none !important;",
+"  color: #1c1b19 !important;",
+"}",
+"html.btsow-cold .navbar a,",
+"html.btsow-cold .navbar .glyphicon {",
+"  color: #1c1b19 !important;",
+"}",
+"html.btsow-cold #magnetOpen,",
+"html.btsow-cold a#magnetOpen.btn,",
+"html.btsow-cold a.btn.btn-primary {",
+"  background: transparent !important;",
+"  color: #1c1b19 !important;",
+"  border: 1px solid #1c1b19 !important;",
+"  border-radius: 0 !important;",
+"  box-shadow: none !important;",
+"  min-height: 36px;",
+"  padding: 8px 16px !important;",
+"  font-size: 11px !important;",
+"  letter-spacing: 0.14em;",
+"  text-transform: uppercase;",
+"}",
+"html.btsow-cold #magnetOpen:hover,",
+"html.btsow-cold a#magnetOpen.btn:hover,",
+"html.btsow-cold a.btn.btn-primary:hover {",
+"  background: #1c1b19 !important;",
+"  color: #f3f2ee !important;",
+"}",
+"@media (max-width: 720px) {",
+"  html.btsow-cold .data-list > .row {",
+"    display: flex !important;",
+"    flex-wrap: wrap;",
+"    grid-template-columns: none;",
+"    column-gap: 0;",
+"  }",
+"  html.btsow-cold .data-list > .row > a[href*=\"/magnet/detail/\"] {",
+"    display: block;",
+"    width: 100%;",
+"  }",
+"}",
 ""
 ].join("\n");
 
@@ -698,7 +787,11 @@
   }
 
   function isPortalHost(host) {
-    return hostIs(host, 'tellme.pw');
+    return hostIs(host, 'tellme.pw') || hostIs(host, 'btsow.icu');
+  }
+
+  function isClassicFamilyHost(host) {
+    return hostIs(host, 'btsow.me') || hostIs(host, 'btsow.top');
   }
 
   function dedupeHosts(list) {
@@ -745,6 +838,7 @@
     var extra;
     var i;
     if (isPortalHost(host)) return false;
+    if (isClassicFamilyHost(host)) return true;
     for (i = 0; i < FALLBACK_HOSTS.length; i++) {
       if (hostIs(host, FALLBACK_HOSTS[i])) return true;
     }
@@ -880,6 +974,15 @@
     return urlOrigin(base) + '/' + loc;
   }
 
+  function hostsFromHrefList(html) {
+    var source = String(html || '');
+    var re = /https?:\/\/[^\s"'<>]+/gi;
+    var matched;
+    var hosts = [];
+    while ((matched = re.exec(source))) hosts.push(matched[0]);
+    return dedupeHosts(hosts);
+  }
+
   function hostsFromPortal(html) {
     var source = String(html || '');
     var start = source.indexOf('tm-links');
@@ -888,21 +991,35 @@
     var re;
     var matched;
     var hosts = [];
-    if (start < 0) return [];
-    slice = source.slice(start, start + 12000);
-    end = slice.indexOf('</div>');
-    if (end !== -1) slice = slice.slice(0, end);
-    re = /<a\b[^>]*\bhref\s*=\s*(['"])(https?:\/\/[^'"]+)\1/gi;
-    while ((matched = re.exec(slice))) hosts.push(matched[2]);
-    return dedupeHosts(hosts);
+    if (start >= 0) {
+      slice = source.slice(start, start + 12000);
+      end = slice.indexOf('</div>');
+      if (end !== -1) slice = slice.slice(0, end);
+      re = /<a\b[^>]*\bhref\s*=\s*(['"])(https?:\/\/[^'"]+)\1/gi;
+      while ((matched = re.exec(slice))) hosts.push(matched[2]);
+    }
+    if (!hosts.length) {
+      hosts = hostsFromHrefList(source).filter(function (host) {
+        return !isPortalHost(host) && /(^|\.)btsow\./i.test(host);
+      });
+    }
+    return dedupeHosts(hosts).filter(function (host) {
+      return !isPortalHost(host);
+    });
   }
 
   function refreshOfficialHosts() {
     var cached = readHostsRecord();
     if (cached && Date.now() - Number(cached.at) < HOSTS_TTL) return Promise.resolve(cached.hosts.slice());
     if (hostsFlight) return hostsFlight;
-    hostsFlight = httpGet(PORTAL_URL, 8000).then(function (r) {
-      var hosts = hostsFromPortal(r.text || '');
+    hostsFlight = Promise.all(PORTAL_URLS.map(function (url) {
+      return httpGet(url, 8000).then(function (r) {
+        return hostsFromPortal(r.text || '');
+      }, function () {
+        return [];
+      });
+    })).then(function (lists) {
+      var hosts = dedupeHosts([].concat.apply([], lists));
       hostsFlight = null;
       if (hosts.length) writeHosts(hosts);
       return hosts.length ? hosts.slice() : officialHosts();
@@ -913,14 +1030,61 @@
     return hostsFlight;
   }
 
-  function looksLikeSearchApp(text) {
+  function looksLikeSpaApp(text) {
     text = String(text || '');
     return text.indexOf('bts.min.js') !== -1 || text.indexOf('bts-site-index') !== -1;
   }
 
-  function looksLikePortal(text) {
+  function looksLikeClassicApp(text) {
+    text = String(text || '');
+    if (looksLikeSpaApp(text)) return false;
+    return text.indexOf('magnet/detail/hash/') !== -1
+      || text.indexOf('id="magnetOpen"') !== -1
+      || text.indexOf('$APP_VIEW_URL') !== -1
+      || (text.indexOf('data-list') !== -1 && text.indexOf('class="row"') !== -1);
+  }
+
+  function looksLikeSearchApp(text) {
+    return looksLikeSpaApp(text) || looksLikeClassicApp(text);
+  }
+
+  function decodeBase64(value) {
+    try {
+      if (typeof atob === 'function') return atob(value);
+    } catch (e) { /* 继续试 Buffer */ }
+    try {
+      if (typeof Buffer !== 'undefined') return Buffer.from(value, 'base64').toString('utf8');
+    } catch (e2) { /* 无法解码 */ }
+    return '';
+  }
+
+  function shellOriginFromHtml(text) {
+    var source = String(text || '');
+    var matched = /atob\(\s*['"]([A-Za-z0-9+/=]+)['"]\s*\)/i.exec(source);
+    var decoded;
+    var origin;
+    if (matched) {
+      decoded = decodeBase64(matched[1]);
+      origin = urlOrigin(decoded);
+      if (origin && !isPortalHost(origin)) return origin;
+    }
+    matched = /<iframe\b[^>]*\bsrc\s*=\s*['"](https?:\/\/[^'"]+)['"]/i.exec(source);
+    if (matched) {
+      origin = urlOrigin(matched[1]);
+      if (origin && !isPortalHost(origin)) return origin;
+    }
+    return '';
+  }
+
+  function looksLikeShell(text) {
     text = String(text || '');
     if (looksLikeSearchApp(text)) return false;
+    return !!shellOriginFromHtml(text) && /<iframe\b/i.test(text);
+  }
+
+  function looksLikePortal(text) {
+    text = String(text || '');
+    if (looksLikeSearchApp(text) || looksLikeShell(text)) return false;
     return text.indexOf('tm-links') !== -1 || text.indexOf('tm-page') !== -1;
   }
 
@@ -932,14 +1096,27 @@
       var finalHost = normalizeHost(r.finalUrl);
       var location = headerValue(r.headers, 'location');
       var nextHost;
+      var shellOrigin;
       if (token && token.aborted) return '';
       if (finalHost && finalHost !== host) {
         if (isPortalHost(finalHost) || looksLikePortal(r.text)) return '';
         if (looksLikeSearchApp(r.text)) return 'https://' + finalHost;
+        if (looksLikeShell(r.text)) {
+          shellOrigin = shellOriginFromHtml(r.text);
+          nextHost = normalizeHost(shellOrigin);
+          if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
+          return probeHost(nextHost, hops + 1, token);
+        }
         return '';
       }
       if (status >= 300 && status < 400 && location) {
         nextHost = normalizeHost(resolveRedirect(requestUrl, location));
+        if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
+        return probeHost(nextHost, hops + 1, token);
+      }
+      if (status >= 200 && status < 300 && looksLikeShell(r.text)) {
+        shellOrigin = shellOriginFromHtml(r.text);
+        nextHost = normalizeHost(shellOrigin);
         if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
         return probeHost(nextHost, hops + 1, token);
       }
@@ -1086,7 +1263,7 @@
 
   function magnetFromAnchor(anchor) {
     var href = (anchor && anchor.getAttribute && anchor.getAttribute('href')) || '';
-    var matched = href.match(/\/magnet\/detail\/([A-Fa-f0-9]{32,40})/);
+    var matched = href.match(/\/magnet\/detail\/(?:hash\/)?([A-Fa-f0-9]{32,40})/i);
     var name;
     if (!matched) return '';
     name = (titleOf(anchor).textContent || '')
@@ -1115,12 +1292,30 @@
   function isDetailPage() {
     var path = '';
     try { path = location.pathname || ''; } catch (e) { path = ''; }
-    return path.indexOf('/magnet/detail/') !== -1;
+    return /\/magnet\/detail\/(?:hash\/)?[A-Fa-f0-9]{32,40}/i.test(path);
   }
 
   function readDetailMagnet() {
-    var box = document.querySelector('textarea.magnet-link');
-    return box ? (box.value || box.textContent || '') : '';
+    var open = document.querySelector('a#magnetOpen');
+    var href;
+    var box;
+    var link;
+    var matched;
+    if (open) {
+      href = open.getAttribute('href') || '';
+      if (/^magnet:/i.test(href)) return href;
+    }
+    box = document.querySelector('textarea.magnet-link');
+    if (box) return box.value || box.textContent || '';
+    link = document.querySelector('#magnetLink');
+    if (link) {
+      href = (link.getAttribute && link.getAttribute('href')) || '';
+      if (/^magnet:/i.test(href)) return href;
+      return String(link.value || link.textContent || '').replace(/^\s+|\s+$/g, '');
+    }
+    try { matched = String(location.pathname || '').match(/\/magnet\/detail\/(?:hash\/)?([A-Fa-f0-9]{32,40})/i); }
+    catch (e) { matched = null; }
+    return matched ? ('magnet:?xt=urn:btih:' + matched[1]) : '';
   }
 
   function defaultMountNas(anchor) {
@@ -1187,10 +1382,12 @@
   }
 
   function ensureDetailNas(scope) {
+    var root = scope || document;
     var bt;
     var mounted;
     if (!isDetailPage()) return;
-    bt = (scope || document).querySelector('main.q-page .q-gutter-sm a.q-btn.bg-red');
+    bt = root.querySelector('main.q-page .q-gutter-sm a.q-btn.bg-red')
+      || root.querySelector('a#magnetOpen');
     if (!bt || bt.getAttribute('data-btsow-nas') === '1') return;
     if (parentHasDetailButton(bt)) {
       bt.setAttribute('data-btsow-nas', '1');
@@ -1198,6 +1395,15 @@
     }
     mounted = callHook(bootOptions.mountNas, defaultMountNas, [bt]);
     if (mounted !== false) bt.setAttribute('data-btsow-nas', '1');
+  }
+
+  function searchResultRow(link) {
+    var row;
+    if (!link || !link.closest) return null;
+    row = link.closest('.data-row');
+    if (row) return row;
+    if (!link.closest('.data-list')) return null;
+    return link.closest('.row');
   }
 
   function decorate(scope) {
@@ -1214,7 +1420,7 @@
     links = root.querySelectorAll('a[href*="/magnet/detail/"]');
     for (i = 0; i < links.length; i++) {
       link = links[i];
-      if (!link.closest || !link.closest('.data-row')) continue;
+      if (!searchResultRow(link)) continue;
       title = titleOf(link);
       block = clickableBlock(title);
       if (!block || isDetailPage() || block.getAttribute('data-btsow-row') === '1') continue;
@@ -1223,6 +1429,45 @@
       })(link)]);
       if (mounted !== false) block.setAttribute('data-btsow-row', '1');
     }
+  }
+
+  function isShellDocument() {
+    var iframe;
+    var html;
+    var bodyText;
+    try { iframe = document.querySelector('iframe[src]'); }
+    catch (e) { iframe = null; }
+    if (!iframe) return false;
+    try {
+      if (document.querySelector('.data-list, .data-row, #bts-site-index, main.q-page, #magnetOpen, textarea.magnet-link')) {
+        return false;
+      }
+    } catch (e2) { /* 继续按外壳判断 */ }
+    try { bodyText = String((document.body && document.body.innerText) || '').replace(/\s+/g, ''); }
+    catch (e3) { bodyText = ''; }
+    if (bodyText.length > 40) return false;
+    try { html = document.documentElement ? document.documentElement.innerHTML : ''; }
+    catch (e4) { html = ''; }
+    return !!shellOriginFromHtml(html);
+  }
+
+  function jumpShellIfNeeded() {
+    var html;
+    var origin;
+    var dest;
+    if (!isShellDocument()) return false;
+    try { html = document.documentElement ? document.documentElement.innerHTML : ''; }
+    catch (e) { html = ''; }
+    origin = shellOriginFromHtml(html);
+    if (!origin || normalizeHost(origin) === pageHost()) return false;
+    dest = origin.replace(/\/+$/, '') + (location.pathname || '/') + (location.search || '') + (location.hash || '');
+    if (typeof window.__btsowNavigate === 'function') {
+      window.__btsowNavigate(dest);
+      return true;
+    }
+    try { location.replace(dest); }
+    catch (e2) { location.href = dest; }
+    return true;
   }
 
   function arm() {
@@ -1264,6 +1509,7 @@
     if (options) bootOptions = options;
     if (!isBtsowHost(pageHost())) return false;
     window.__btsowCold = true;
+    if (jumpShellIfNeeded()) return true;
     arm();
     refreshOfficialHosts();
     return true;

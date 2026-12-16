@@ -235,6 +235,10 @@ function checkUsesBtsowPage() {
   assert(viaApi(source, hooks).usesBtsowPage() === true, "btsow.yachts subdomain should use the fallback host test");
   hooks.location = { hostname: "btsow.yachts" };
   assert(viaApi(source, hooks).usesBtsowPage() === true, "btsow.yachts should use the fallback host test");
+  hooks.location = { hostname: "bt1.btsow.me" };
+  assert(viaApi(source, hooks).usesBtsowPage() === true, "bt1.btsow.me should use the Classic host test");
+  hooks.location = { hostname: "so2.btsow.top" };
+  assert(viaApi(source, hooks).usesBtsowPage() === true, "so2.btsow.top should use the Classic host test");
   hooks.location = { hostname: "missav.ai" };
   assert(viaApi(source, hooks).usesBtsowPage() === false, "MissAV host should keep the Via player and magnet UI");
   hooks.location = { hostname: "btsow.example" };
@@ -253,18 +257,18 @@ function checkSources() {
   const bundledMeta = metadata(bundled);
   const version = (meta.match(/@version\s+(\S+)/) || [])[1];
 
-  assert(version === "1.17.0", "unexpected version " + version);
+  assert(version === "1.18.0", "unexpected version " + version);
   assert(readme.indexOf("**" + version + "**") !== -1, "README version should match @version");
   assert(readme.indexOf("延迟最低") === -1, "README should describe ordered NAS failover");
   assert(readme.indexOf("可以复制磁力") === -1, "README should not advertise the removed copy button");
-  ["tellme.pw", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "10.10.10.10", "10.144.0.1"].forEach(function (host) {
+  ["tellme.pw", "btsow.icu", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "10.10.10.10", "10.144.0.1"].forEach(function (host) {
     assert(meta.indexOf("@connect      " + host) !== -1, "missing @connect " + host);
   });
   assert(meta.indexOf("@connect      *") !== -1, "missing @connect *");
   ["GM_xmlhttpRequest", "GM_getValue", "GM_setValue"].forEach(function (grant) {
     assert(meta.indexOf("@grant        " + grant) !== -1, "missing @grant " + grant);
   });
-  ["btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "missav.ai", "thisav.com"].forEach(function (host) {
+  ["btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "missav.ai", "thisav.com"].forEach(function (host) {
     assert(meta.indexOf("*://" + host + "/*") !== -1, "missing @match " + host);
     assert(meta.indexOf("*://*." + host + "/*") !== -1, "missing subdomain @match " + host);
   });
@@ -285,12 +289,14 @@ function checkSources() {
     assert(via.indexOf(needle) === -1, "missav.js should keep the new library behavior in vendor/: " + needle);
   });
   assert(nas.indexOf("var VERSION = '2.2.0';") !== -1, "NAS library should stay bts_web_tool 2.2.0");
-  assert(cold.indexOf("var VERSION = '2.3.0';") !== -1, "BTSOW library should be bts_web_tool 2.3.0");
-  assert(cold.indexOf("FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live']") !== -1, "BTSOW library should probe btsow.yachts with the older hosts");
+  assert(cold.indexOf("var VERSION = '2.4.0';") !== -1, "BTSOW library should be bts_web_tool 2.4.0");
+  assert(cold.indexOf("FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top']") !== -1, "BTSOW library should probe SPA and Classic hosts");
+  assert(cold.indexOf("magnet/detail/hash/") !== -1, "BTSOW library should recognize Classic detail paths");
+  assert(cold.indexOf("magnetOpen") !== -1, "BTSOW library should recognize Classic magnetOpen");
   assert(cold.indexOf("icon: true") !== -1, "search rows should mount an icon-only NAS button");
   assert(cold.indexOf("cold-copy") === -1, "search rows should not ship a copy button");
   assert(count(bundled, "var VERSION = '2.2.0';") === 1, "bundle should inline the 2.2.0 NAS library once");
-  assert(count(bundled, "var VERSION = '2.3.0';") === 1, "bundle should inline the 2.3.0 BTSOW library once");
+  assert(count(bundled, "var VERSION = '2.4.0';") === 1, "bundle should inline the 2.4.0 BTSOW library once");
   assert(count(bundled, "drive/v1/task") === count(nas, "drive/v1/task"), "bundle should contain the NAS library once");
   assert(count(bundled, "html.btsow-cold") === count(cold, "html.btsow-cold"), "bundle should contain the cold CSS once");
   const nasAt = bundled.indexOf("window.NasXunleiButton = NasXunleiButton");
@@ -299,10 +305,10 @@ function checkSources() {
   assert(nasAt > 0 && coldAt > nasAt && viaAt > coldAt, "bundle order should be NAS library, BTSOW library, then Via script");
   assert(bundled.indexOf("// ==UserScript==") === 0, "bundle must start with the userscript header");
   const sourcePin = read("vendor/SOURCE");
-  assert(sourcePin.indexOf("commit: 33c64868435c6643ef1a9248b497d29eab6a83e3") !== -1, "vendor pin drifted");
+  assert(sourcePin.indexOf("commit: 0ab828198d6b294f3de97fbc6a6ee7803a73e99f") !== -1, "vendor pin drifted");
   assert(sourcePin.indexOf("branch: main") !== -1, "vendored libraries should be pinned from bts_web_tool main");
-  assert(sourcePin.indexOf("https://github.com/Elijah-Neverdie/bts_web_tool/pull/4") !== -1, "vendor pin should name the merged pull request");
-  assert(via.indexOf("btsow\\.(lat|com|live|yachts)") !== -1, "fallback host test should include btsow.yachts");
+  assert(sourcePin.indexOf("https://github.com/Elijah-Neverdie/bts_web_tool") !== -1, "vendor pin should name the upstream repo");
+  assert(via.indexOf("btsow\\.(lat|com|live|yachts|me|top)") !== -1, "fallback host test should include Classic btsow.me/top hosts");
   assert(via.indexOf("object-fit:cover") !== -1, "fullscreen crop should use object-fit cover");
   assert(via.indexOf("function holdSkipBar()") !== -1, "skip bar should hold after a click");
   assert(via.slice(via.indexOf("function holdSkipBar()"), via.indexOf("function holdSkipBar()") + 500).indexOf("2000") !== -1, "skip bar hold should last 2 seconds");

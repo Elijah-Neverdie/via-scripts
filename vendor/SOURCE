@@ -2,7 +2,6 @@
 # Refresh: scripts/vendor-bts-libs.sh [ref]
 # ref may be a commit, branch, or tag of Elijah-Neverdie/bts_web_tool.
 repo: https://github.com/Elijah-Neverdie/bts_web_tool
-pr: https://github.com/Elijah-Neverdie/bts_web_tool/pull/4
 branch: main
-commit: 33c64868435c6643ef1a9248b497d29eab6a83e3
+commit: 0ab828198d6b294f3de97fbc6a6ee7803a73e99f
 files: lib/btsow-cold.lib.js lib/nas-xunlei-button.lib.js

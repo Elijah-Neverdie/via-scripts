@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV PC 辅助
 // @namespace    missav-pc-extra
-// @version      1.0.1
+// @version      1.1.0
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -25,13 +25,27 @@
 // @match        *://*.btsow.com/*
 // @match        *://btsow.live/*
 // @match        *://*.btsow.live/*
+// @match        *://bt1.btsow.me/*
+// @match        *://*.bt1.btsow.me/*
+// @match        *://bt2.btsow.me/*
+// @match        *://*.bt2.btsow.me/*
+// @match        *://*.btsow.me/*
+// @match        *://so2.btsow.top/*
+// @match        *://*.so2.btsow.top/*
+// @match        *://*.btsow.top/*
+// @match        *://btsow.top/*
 // @run-at       document-start
 // @connect      tellme.pw
+// @connect      btsow.icu
 // @connect      btsow.yachts
 // @connect      *.btsow.yachts
 // @connect      btsow.lat
 // @connect      btsow.com
 // @connect      btsow.live
+// @connect      bt1.btsow.me
+// @connect      bt2.btsow.me
+// @connect      so2.btsow.top
+// @connect      *.btsow.top
 // @connect      10.10.10.10
 // @connect      10.144.0.1
 // @connect      *
@@ -231,8 +245,8 @@
 
   /* 官方入口以 https://tellme.pw/btsow 为准；当前列出 btsow.yachts / btsow.com，
      并保留 btsow.lat、btsow.live 作为候选。按钮会先探测当前可用源站再打开搜索。 */
-  var BTSOW_PORTAL = "https://tellme.pw/btsow";
-  var BTSOW_FALLBACK_HOSTS = ["btsow.yachts", "btsow.lat", "btsow.com", "btsow.live"];
+  var BTSOW_PORTALS = ["https://tellme.pw/btsow", "https://btsow.icu/"];
+  var BTSOW_FALLBACK_HOSTS = ["btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "bt2.btsow.me", "so2.btsow.top"];
   var BTSOW_ORIGIN_KEY = "btsow_origin";
   var BTSOW_HOSTS_KEY = "btsow_official_hosts";
   var BTSOW_HOSTS_TTL = 10 * 60 * 1000;
@@ -269,7 +283,42 @@
   }
 
   function btsowIsPortalHost(host) {
-    return btsowHostIs(host, "tellme.pw");
+    return btsowHostIs(host, "tellme.pw") || btsowHostIs(host, "btsow.icu");
+  }
+
+  function btsowIsClassicFamilyHost(host) {
+    return btsowHostIs(host, "btsow.me") || btsowHostIs(host, "btsow.top");
+  }
+
+  function btsowDecodeBase64(value) {
+    try {
+      if (typeof atob === "function") return atob(value);
+    } catch (e) {}
+    return "";
+  }
+
+  function btsowShellOriginFromHtml(text) {
+    var source = String(text || "");
+    var matched = /atob\(\s*['"]([A-Za-z0-9+/=]+)['"]\s*\)/i.exec(source);
+    var decoded;
+    var origin;
+    if (matched) {
+      decoded = btsowDecodeBase64(matched[1]);
+      origin = btsowUrlOrigin(decoded);
+      if (origin && !btsowIsPortalHost(origin)) return origin;
+    }
+    matched = /<iframe\b[^>]*\bsrc\s*=\s*['"](https?:\/\/[^'"]+)['"]/i.exec(source);
+    if (matched) {
+      origin = btsowUrlOrigin(matched[1]);
+      if (origin && !btsowIsPortalHost(origin)) return origin;
+    }
+    return "";
+  }
+
+  function btsowLooksLikeShell(text) {
+    text = String(text || "");
+    if (btsowLooksLikeApp(text)) return false;
+    return !!btsowShellOriginFromHtml(text) && /<iframe\b/i.test(text);
   }
 
   function btsowDedupeHosts(list) {
@@ -406,14 +455,29 @@
     });
   }
 
-  function btsowLooksLikeApp(text) {
+  function btsowLooksLikeSpaApp(text) {
     text = String(text || "");
     return text.indexOf("bts.min.js") !== -1 || text.indexOf("bts-site-index") !== -1;
   }
 
+  function btsowLooksLikeClassicApp(text) {
+    text = String(text || "");
+    if (btsowLooksLikeSpaApp(text)) return false;
+    return (
+      text.indexOf("magnet/detail/hash/") !== -1 ||
+      text.indexOf('id="magnetOpen"') !== -1 ||
+      text.indexOf("$APP_VIEW_URL") !== -1 ||
+      (text.indexOf("data-list") !== -1 && text.indexOf('class="row"') !== -1)
+    );
+  }
+
+  function btsowLooksLikeApp(text) {
+    return btsowLooksLikeSpaApp(text) || btsowLooksLikeClassicApp(text);
+  }
+
   function btsowLooksLikePortal(text) {
     text = String(text || "");
-    if (btsowLooksLikeApp(text)) return false;
+    if (btsowLooksLikeApp(text) || btsowLooksLikeShell(text)) return false;
     return text.indexOf("tm-links") !== -1 || text.indexOf("tm-page") !== -1;
   }
 
@@ -425,12 +489,19 @@
     var re;
     var matched;
     var hosts = [];
-    if (start < 0) return [];
-    slice = source.slice(start, start + 12000);
-    end = slice.indexOf("</div>");
-    if (end !== -1) slice = slice.slice(0, end);
-    re = /<a\b[^>]*\bhref\s*=\s*(['"])(https?:\/\/[^'"]+)\1/gi;
-    while ((matched = re.exec(slice))) hosts.push(matched[2]);
+    if (start >= 0) {
+      slice = source.slice(start, start + 12000);
+      end = slice.indexOf("</div>");
+      if (end !== -1) slice = slice.slice(0, end);
+      re = /<a\b[^>]*\bhref\s*=\s*(['"])(https?:\/\/[^'"]+)\1/gi;
+      while ((matched = re.exec(slice))) hosts.push(matched[2]);
+    }
+    if (!hosts.length) {
+      re = /https?:\/\/[^\s"'<>]+/gi;
+      while ((matched = re.exec(source))) {
+        if (/(^|\.)btsow\./i.test(btsowNormalizeHost(matched[0]))) hosts.push(matched[0]);
+      }
+    }
     return btsowDedupeHosts(hosts);
   }
 
@@ -440,9 +511,20 @@
       return Promise.resolve(cached.hosts.slice());
     }
     if (btsowHostsFlight) return btsowHostsFlight;
-    btsowHostsFlight = btsowHttpGet(BTSOW_PORTAL, 8000).then(
-      function (r) {
-        var hosts = btsowHostsFromPortal(r.text || "");
+    btsowHostsFlight = Promise.all(
+      BTSOW_PORTALS.map(function (url) {
+        return btsowHttpGet(url, 8000).then(
+          function (r) {
+            return btsowHostsFromPortal(r.text || "");
+          },
+          function () {
+            return [];
+          }
+        );
+      })
+    ).then(
+      function (lists) {
+        var hosts = btsowDedupeHosts([].concat.apply([], lists));
         btsowHostsFlight = null;
         if (hosts.length) btsowWriteHosts(hosts);
         return hosts.length ? hosts.slice() : btsowOfficialHosts();
@@ -464,13 +546,26 @@
         var finalHost = btsowNormalizeHost(r.finalUrl);
         var location = btsowHeaderValue(r.headers, "location");
         var nextHost;
+        var shellOrigin;
         if (finalHost && finalHost !== host) {
           if (btsowIsPortalHost(finalHost) || btsowLooksLikePortal(r.text)) return "";
           if (btsowLooksLikeApp(r.text)) return "https://" + finalHost;
+          if (btsowLooksLikeShell(r.text)) {
+            shellOrigin = btsowShellOriginFromHtml(r.text);
+            nextHost = btsowNormalizeHost(shellOrigin);
+            if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return "";
+            return btsowProbeHost(nextHost, hops + 1);
+          }
           return "";
         }
         if (status >= 300 && status < 400 && location) {
           nextHost = btsowNormalizeHost(btsowResolveRedirect(requestUrl, location));
+          if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return "";
+          return btsowProbeHost(nextHost, hops + 1);
+        }
+        if (status >= 200 && status < 300 && btsowLooksLikeShell(r.text)) {
+          shellOrigin = btsowShellOriginFromHtml(r.text);
+          nextHost = btsowNormalizeHost(shellOrigin);
           if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return "";
           return btsowProbeHost(nextHost, hops + 1);
         }
@@ -2185,6 +2280,7 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
     var extra;
     var i;
     if (btsowIsPortalHost(host)) return false;
+    if (btsowIsClassicFamilyHost(host)) return true;
     for (i = 0; i < BTSOW_FALLBACK_HOSTS.length; i++) {
       if (btsowHostIs(host, BTSOW_FALLBACK_HOSTS[i])) return true;
     }
@@ -2215,7 +2311,7 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
 
   function btsowMagnet(link) {
     var href = link.getAttribute("href") || "";
-    var match = href.match(/\/magnet\/detail\/([A-Fa-f0-9]{32,40})/);
+    var match = href.match(/\/magnet\/detail\/(?:hash\/)?([A-Fa-f0-9]{32,40})/i);
     var name;
     if (!match) return "";
     name = (btsowTitle(link).textContent || "")
@@ -2248,19 +2344,72 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
     });
   }
 
+  function btsowReadDetailMagnet() {
+    var open = document.querySelector("a#magnetOpen");
+    var box;
+    var link;
+    var href;
+    var matched;
+    if (open) {
+      href = open.getAttribute("href") || "";
+      if (/^magnet:/i.test(href)) return href;
+    }
+    box = document.querySelector("textarea.magnet-link");
+    if (box) return box.value || box.textContent || "";
+    link = document.querySelector("#magnetLink");
+    if (link) {
+      href = link.getAttribute("href") || "";
+      if (/^magnet:/i.test(href)) return href;
+      return String(link.value || link.textContent || "").trim();
+    }
+    matched = String(location.pathname || "").match(/\/magnet\/detail\/(?:hash\/)?([A-Fa-f0-9]{32,40})/i);
+    return matched ? "magnet:?xt=urn:btih:" + matched[1] : "";
+  }
+
   function btsowNasButton(scope) {
+    var root = scope || document;
     var bt;
-    if ((location.pathname || "").indexOf("/magnet/detail/") !== 0) return;
-    bt = (scope || document).querySelector("main.q-page .q-gutter-sm a.q-btn.bg-red");
+    if (!/\/magnet\/detail\/(?:hash\/)?[A-Fa-f0-9]{32,40}/i.test(location.pathname || "")) return;
+    bt = root.querySelector("main.q-page .q-gutter-sm a.q-btn.bg-red") || root.querySelector("a#magnetOpen");
     if (!bt || !bt.parentElement || bt.parentElement.querySelector(".via-nasxl-btn")) return;
     ensureStyles();
-    bt.insertAdjacentElement(
-      "afterend",
-      nasButton(function () {
-        var box = document.querySelector("textarea.magnet-link");
-        return box ? box.value : "";
-      })
-    );
+    bt.insertAdjacentElement("afterend", nasButton(btsowReadDetailMagnet));
+  }
+
+  function btsowSearchResultRow(link) {
+    var row;
+    if (!link || !link.closest) return null;
+    row = link.closest(".data-row");
+    if (row) return row;
+    if (!link.closest(".data-list")) return null;
+    return link.closest(".row");
+  }
+
+  function btsowIsShellDocument() {
+    var iframe = document.querySelector("iframe[src]");
+    var bodyText;
+    if (!iframe) return false;
+    if (document.querySelector(".data-list, .data-row, #bts-site-index, main.q-page, #magnetOpen, textarea.magnet-link")) {
+      return false;
+    }
+    bodyText = String((document.body && document.body.innerText) || "").replace(/\s+/g, "");
+    if (bodyText.length > 40) return false;
+    return !!btsowShellOriginFromHtml(document.documentElement ? document.documentElement.innerHTML : "");
+  }
+
+  function btsowJumpShellIfNeeded() {
+    var origin;
+    var dest;
+    if (!btsowIsShellDocument()) return false;
+    origin = btsowShellOriginFromHtml(document.documentElement ? document.documentElement.innerHTML : "");
+    if (!origin || btsowNormalizeHost(origin) === btsowNormalizeHost(location.hostname)) return false;
+    dest = origin.replace(/\/+$/, "") + (location.pathname || "/") + (location.search || "") + (location.hash || "");
+    try {
+      location.replace(dest);
+    } catch (e) {
+      location.href = dest;
+    }
+    return true;
   }
 
   function btsowDecorate(scope) {
@@ -2270,7 +2419,7 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
       var title = btsowTitle(link);
       var holder;
       var button;
-      if (!link.closest(".data-row")) return;
+      if (!btsowSearchResultRow(link)) return;
       if (link.querySelector(".cold-copy") || (title.parentElement && title.parentElement.querySelector(".cold-copy"))) return;
       holder = title.parentElement;
       if (holder) holder.classList.add("cold-title");
@@ -2309,6 +2458,7 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
     var waiter;
     if (window.__btsowCold) return;
     window.__btsowCold = true;
+    if (btsowJumpShellIfNeeded()) return;
 
     function schedule() {
       if (scheduled) return;
