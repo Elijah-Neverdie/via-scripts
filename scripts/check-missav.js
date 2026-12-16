@@ -261,7 +261,7 @@ function checkSources() {
   const bundledMeta = metadata(bundled);
   const version = (meta.match(/@version\s+(\S+)/) || [])[1];
 
-  assert(version === "1.18.6", "unexpected version " + version);
+  assert(version === "1.18.7", "unexpected version " + version);
   assert(via.indexOf("openBlankTab") !== -1, "BTSOW open should reserve a tab synchronously");
   assert(via.indexOf("BTSOW 搜索后端暂时不可用") !== -1, "BTSOW fallback should explain backend outage");
   assert(cold.indexOf("search?key=") !== -1 && cold.indexOf("&ap=1") !== -1, "BTSOW library should build so2 query search URL");
@@ -300,14 +300,14 @@ function checkSources() {
     assert(via.indexOf(needle) === -1, "missav.js should keep the new library behavior in vendor/: " + needle);
   });
   assert(nas.indexOf("var VERSION = '2.2.0';") !== -1, "NAS library should stay bts_web_tool 2.2.0");
-  assert(cold.indexOf("var VERSION = '2.4.3';") !== -1, "BTSOW library should be bts_web_tool 2.4.3");
+  assert(cold.indexOf("var VERSION = '2.4.4';") !== -1, "BTSOW library should be bts_web_tool 2.4.4");
   assert(cold.indexOf("FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top']") !== -1, "BTSOW library should probe SPA and Classic hosts");
   assert(cold.indexOf("magnet/detail/hash/") !== -1, "BTSOW library should recognize Classic detail paths");
   assert(cold.indexOf("magnetOpen") !== -1, "BTSOW library should recognize Classic magnetOpen");
   assert(cold.indexOf("icon: true") !== -1, "search rows should mount an icon-only NAS button");
   assert(cold.indexOf("cold-copy") === -1, "search rows should not ship a copy button");
   assert(count(bundled, "var VERSION = '2.2.0';") === 1, "bundle should inline the 2.2.0 NAS library once");
-  assert(count(bundled, "var VERSION = '2.4.3';") === 1, "bundle should inline the 2.4.3 BTSOW library once");
+  assert(count(bundled, "var VERSION = '2.4.4';") === 1, "bundle should inline the 2.4.4 BTSOW library once");
   assert(count(bundled, "drive/v1/task") === count(nas, "drive/v1/task"), "bundle should contain the NAS library once");
   assert(count(bundled, "html.btsow-cold") === count(cold, "html.btsow-cold"), "bundle should contain the cold CSS once");
   const nasAt = bundled.indexOf("window.NasXunleiButton = NasXunleiButton");
@@ -316,7 +316,7 @@ function checkSources() {
   assert(nasAt > 0 && coldAt > nasAt && viaAt > coldAt, "bundle order should be NAS library, BTSOW library, then Via script");
   assert(bundled.indexOf("// ==UserScript==") === 0, "bundle must start with the userscript header");
   const sourcePin = read("vendor/SOURCE");
-  assert(sourcePin.indexOf("commit: bbfc33988777efddb313298768c01cda4f750cae") !== -1, "vendor pin drifted");
+  assert(sourcePin.indexOf("commit: de1546c3ec22b7452a4a3a82db1b9864af61fefc") !== -1, "vendor pin drifted");
   assert(sourcePin.indexOf("branch: main") !== -1, "vendored libraries should be pinned from bts_web_tool main");
   assert(sourcePin.indexOf("https://github.com/Elijah-Neverdie/bts_web_tool") !== -1, "vendor pin should name the upstream repo");
   assert(via.indexOf("btsow\\.(lat|com|live|yachts|me|top)") !== -1, "fallback host test should include Classic btsow.me/top hosts");

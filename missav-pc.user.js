@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.6
-// @name:zh-CN   MissAV PC 辅助 1.1.6
+// @name         MissAV PC 辅助 1.1.7
+// @name:zh-CN   MissAV PC 辅助 1.1.7
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.1.6
+// @version      1.1.7
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -862,21 +862,72 @@
     );
   }
 
-  /* 不少环境顶层打开 so2 会失败，但 bt1 外壳里的 iframe 可以加载 so2。 */
+  /* 不少环境顶层打开 so2 会失败，但 bt1 外壳里的 iframe 可以加载 so2。
+     外壳 jQuery 会在 ready 时把 iframe 设回 so2/，必须事后反复钉住搜索地址。 */
   function btsowDriveShellSearch(code) {
     var iframe;
     var searchUrl;
+    var homeUrl = BTSOW_SEARCH_ORIGIN.replace(/\/+$/, "") + "/";
     var term = String(code || "").replace(/^\s+|\s+$/g, "");
+    var step = 0;
+    var ticks = 0;
+    var timer;
+    var obs;
+    function currentSrc() {
+      return String((iframe && (iframe.src || iframe.getAttribute("src"))) || "");
+    }
+    function isSearchSrc(src) {
+      return /so2\.btsow\.top\/search\?key=/i.test(src) && src.indexOf(encodeURIComponent(term)) !== -1;
+    }
+    function goSearch() {
+      if (!iframe) return;
+      step = 2;
+      try {
+        iframe.setAttribute("src", searchUrl);
+        iframe.src = searchUrl;
+      } catch (e) {}
+    }
+    function goHomeThenSearch() {
+      if (!iframe) return;
+      step = 1;
+      try {
+        iframe.setAttribute("src", homeUrl);
+        iframe.src = homeUrl;
+      } catch (e) {}
+      window.setTimeout(goSearch, 800);
+    }
+    function pin() {
+      var src = currentSrc();
+      if (!term || !iframe) return;
+      // 外壳 jQuery 常把地址打回 so2/，这里强制改回搜索页。
+      if (step >= 1 && !isSearchSrc(src)) goSearch();
+    }
     if (!term) return false;
     iframe = document.querySelector("iframe");
     if (!iframe) return false;
     searchUrl = btsowBuildSearchUrl(BTSOW_SEARCH_ORIGIN, term);
-    try {
-      iframe.setAttribute("src", searchUrl);
-      iframe.src = searchUrl;
-    } catch (e) {
-      return false;
+    if (isSearchSrc(currentSrc())) return true;
+    if (/so2\.btsow\.top\/?$/i.test(currentSrc().replace(/\/+$/, "") + "/") || currentSrc().indexOf(homeUrl) === 0) {
+      goSearch();
+    } else {
+      goHomeThenSearch();
     }
+    iframe.addEventListener("load", function () {
+      if (step < 2) goSearch();
+      else pin();
+    });
+    try {
+      obs = new MutationObserver(pin);
+      obs.observe(iframe, { attributes: true, attributeFilter: ["src"] });
+    } catch (e2) {}
+    timer = window.setInterval(function () {
+      ticks += 1;
+      pin();
+      if (ticks >= 40) {
+        window.clearInterval(timer);
+        if (obs) obs.disconnect();
+      }
+    }, 250);
     return true;
   }
 

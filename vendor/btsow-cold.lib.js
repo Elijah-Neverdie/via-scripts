@@ -80,7 +80,7 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.4.3';
+  var VERSION = '2.4.4';
   var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
   // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
   var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
@@ -1513,14 +1513,59 @@
   function driveShellSearch(code) {
     var iframe = document.querySelector('iframe');
     var searchUrl;
-    if (!iframe || !code) return false;
-    searchUrl = buildSearchUrl(SEARCH_ORIGIN, code);
-    try {
-      iframe.setAttribute('src', searchUrl);
-      iframe.src = searchUrl;
-    } catch (e) {
-      return false;
+    var homeUrl = SEARCH_ORIGIN.replace(/\/+$/, '') + '/';
+    var term = String(code || '').replace(/^\s+|\s+$/g, '');
+    var step = 0;
+    var ticks = 0;
+    var timer;
+    var obs;
+    function currentSrc() {
+      return String((iframe && (iframe.src || iframe.getAttribute('src'))) || '');
     }
+    function isSearchSrc(src) {
+      return /so2\.btsow\.top\/search\?key=/i.test(src) && src.indexOf(encodeURIComponent(term)) !== -1;
+    }
+    function goSearch() {
+      if (!iframe) return;
+      step = 2;
+      try {
+        iframe.setAttribute('src', searchUrl);
+        iframe.src = searchUrl;
+      } catch (e) {}
+    }
+    function pin() {
+      if (!iframe || !term) return;
+      if (step >= 1 && !isSearchSrc(currentSrc())) goSearch();
+    }
+    if (!iframe || !term) return false;
+    searchUrl = buildSearchUrl(SEARCH_ORIGIN, term);
+    if (isSearchSrc(currentSrc())) return true;
+    if (/so2\.btsow\.top\/?$/i.test(currentSrc().replace(/\/+$/, '') + '/') || currentSrc().indexOf(homeUrl) === 0) {
+      goSearch();
+    } else {
+      step = 1;
+      try {
+        iframe.setAttribute('src', homeUrl);
+        iframe.src = homeUrl;
+      } catch (e2) {}
+      window.setTimeout(goSearch, 800);
+    }
+    iframe.addEventListener('load', function () {
+      if (step < 2) goSearch();
+      else pin();
+    });
+    try {
+      obs = new MutationObserver(pin);
+      obs.observe(iframe, { attributes: true, attributeFilter: ['src'] });
+    } catch (e3) {}
+    timer = window.setInterval(function () {
+      ticks += 1;
+      pin();
+      if (ticks >= 40) {
+        window.clearInterval(timer);
+        if (obs) obs.disconnect();
+      }
+    }, 250);
     return true;
   }
 
