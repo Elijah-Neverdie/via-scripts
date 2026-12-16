@@ -1,5 +1,6 @@
 // ==UserScript==
-// @name         MissAV PC 辅助
+// @name         MissAV PC 辅助 1.1.0
+// @name:zh-CN   MissAV PC 辅助 1.1.0
 // @namespace    missav-pc-extra
 // @version      1.1.0
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。

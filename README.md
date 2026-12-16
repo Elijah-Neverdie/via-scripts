@@ -18,7 +18,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 
 https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
 
-源文件是仓库根目录的 `missav-pc.user.js`。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、磁力列表与 NAS 迅雷，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。
+源文件是仓库根目录的 `missav-pc.user.js`，当前版本 **1.1.0**（油猴里显示为「MissAV PC 辅助 1.1.0」）。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、磁力列表与 NAS 迅雷，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。
 
 ## 已完成的功能
 
