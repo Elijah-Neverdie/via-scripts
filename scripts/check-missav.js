@@ -257,7 +257,9 @@ function checkSources() {
   const bundledMeta = metadata(bundled);
   const version = (meta.match(/@version\s+(\S+)/) || [])[1];
 
-  assert(version === "1.18.1", "unexpected version " + version);
+  assert(version === "1.18.2", "unexpected version " + version);
+  assert(via.indexOf("PROMO_CORNER_RE") !== -1, "Via should match corner promo ads like 黄果短剧");
+  assert(via.indexOf("hidePromoCornerAds") !== -1, "Via should sweep promo corner ads by text");
   assert(readme.indexOf("**" + version + "**") !== -1, "README version should match @version");
   assert(readme.indexOf("延迟最低") === -1, "README should describe ordered NAS failover");
   assert(readme.indexOf("可以复制磁力") === -1, "README should not advertise the removed copy button");

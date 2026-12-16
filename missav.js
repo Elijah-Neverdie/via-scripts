@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    missav-via-extra-button
-// @version      1.18.1
+// @version      1.18.2
 // @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -102,6 +102,8 @@
 
   var AD_HOST_RE =
     /(myavlive|tsyndicate|exoclick|juicyads|doubleclick|googlesyndication|hilltopads|trafficjunky|adsterra|trackwilltrk|bit\.ly|adf\.ly|go2cloud)/i;
+  /* 右下角短剧/推广浮层常见文案（如「黄果短剧」） */
+  var PROMO_CORNER_RE = /黄果|短剧|看短剧|免费短剧|追剧神器|点击安装|立即下载APP|打开APP/;
 
   function isAdUrl(url) {
     var u = parseUrl(url);
@@ -3378,12 +3380,15 @@
         " " +
         (el.getAttribute("data-src") || ""))
         .toLowerCase();
+    var text;
     if (AD_HOST_RE.test(blob)) return true;
     if (/tsyndicate|exoclick|juicyads|myavlive|adsbygoogle|inpage|popunder|popmag|hilltop|adsterra|liveef/.test(blob)) {
       return true;
     }
     try {
-      return /tsyndicate|exoclick|juicyads|myavlive|adsbygoogle|inpage.push|campaignid|liveef/i.test(
+      text = compactText(el).slice(0, 120);
+      if (PROMO_CORNER_RE.test(text) && text.length <= 40) return true;
+      return /tsyndicate|exoclick|juicyads|myavlive|adsbygoogle|inpage.push|campaignid|liveef|huangguo|短剧/i.test(
         (el.outerHTML || "").slice(0, 2500)
       );
     } catch (e) {
@@ -3483,7 +3488,8 @@
     compact = rect.width <= 640 && rect.height <= 720;
     hasMedia = Boolean(el.querySelector && el.querySelector("iframe, img, video, a[target='_blank']"));
     if (looksLikeAdMarkup(el)) return true;
-    if (/LIVEEF|循环播放|liveef/i.test((el.innerText || "").slice(0, 240))) return true;
+    if (/LIVEEF|循环播放|liveef|黄果|短剧/i.test((el.innerText || "").slice(0, 240))) return true;
+    if (PROMO_CORNER_RE.test(compactText(el).slice(0, 48)) && nearRight && nearBottom && compact) return true;
     if (el.tagName === "IFRAME" && nearRight && nearBottom) return true;
     if (el.tagName === "VIDEO" && !isMainPlayer(el) && nearRight && nearBottom) return true;
     if (compact && nearRight && nearBottom && (hasMedia || el.tagName === "IFRAME" || el.tagName === "VIDEO")) {
@@ -3671,12 +3677,13 @@
     var node;
     var style;
     var rect;
+    var pos;
     if (!document.body || !window.getComputedStyle) return;
     view = screenView();
     nodes = [];
     for (node = document.body.firstElementChild; node; node = node.nextElementSibling) nodes.push(node);
     try {
-      extra = document.querySelectorAll("iframe, video");
+      extra = document.querySelectorAll("iframe, video, [style*='position'], [class*='fixed'], [class*='absolute']");
     } catch (e) {
       extra = [];
     }
@@ -3688,14 +3695,49 @@
       if (node.tagName === "VIDEO" && isMainPlayer(node)) continue;
       if (node.closest && node.closest("#player, .plyr, .plyr__video-wrapper, #via-missav-hud")) continue;
       style = window.getComputedStyle(node);
-      if (!style || (style.position !== "fixed" && style.position !== "sticky")) continue;
+      if (!style) continue;
+      pos = style.position;
+      if (pos !== "fixed" && pos !== "sticky" && pos !== "absolute") continue;
       if (style.display === "none" || style.visibility === "hidden") continue;
       rect = cssScreenBox(node.getBoundingClientRect());
       if (!rect || rect.width < 48 || rect.height < 48) continue;
       if (rect.width > view.width * 0.82 || rect.height > view.height * 0.55) continue;
-      if (rect.right < view.right - Math.min(200, view.width * 0.3)) continue;
-      if (rect.bottom < view.bottom - Math.min(240, view.height * 0.3)) continue;
+      if (rect.right < view.right - Math.min(260, view.width * 0.36)) continue;
+      if (rect.bottom < view.bottom - Math.min(320, view.height * 0.36)) continue;
+      if (
+        pos === "absolute" &&
+        !PROMO_CORNER_RE.test(compactText(node).slice(0, 48)) &&
+        !looksLikeAdMarkup(node) &&
+        !(node.querySelector && node.querySelector("iframe, video, img"))
+      ) {
+        continue;
+      }
       hideNode(node);
+    }
+  }
+
+  function hidePromoCornerAds() {
+    var nodes;
+    var i;
+    var el;
+    var host;
+    var text;
+    if (!isWatchPath() || !document.body) return;
+    try {
+      nodes = document.body.querySelectorAll("div, a, aside, section, figure");
+    } catch (e) {
+      return;
+    }
+    for (i = 0; i < nodes.length && i < 2500; i++) {
+      el = nodes[i];
+      if (!el || isOurUi(el) || holdsMainPlayer(el) || inRecommendCard(el)) continue;
+      text = compactText(el);
+      if (!text || text.length > 36) continue;
+      if (!PROMO_CORNER_RE.test(text)) continue;
+      host = floatingHost(el) || el;
+      if (isFloatingAd(host) || PROMO_CORNER_RE.test(compactText(host).slice(0, 48))) {
+        hideFloatingAdTree(host);
+      }
     }
   }
 
@@ -3708,6 +3750,7 @@
     hideCornerVideos();
     sweepCornerHits();
     hideBodyCornerAds();
+    hidePromoCornerAds();
   }
 
   function scheduleAdSweep() {

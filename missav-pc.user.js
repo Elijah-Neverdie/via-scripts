@@ -1,9 +1,9 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.1
-// @name:zh-CN   MissAV PC 辅助 1.1.1
+// @name         MissAV PC 辅助 1.1.2
+// @name:zh-CN   MissAV PC 辅助 1.1.2
 // @namespace    missav-pc-extra
-// @version      1.1.1
-// @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
+// @version      1.1.2
+// @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
@@ -58,16 +58,18 @@
 (function () {
   "use strict";
 
-  /* PC 版只保留两件事：MissAV 的 BTSOW / 磁力下载，以及 BTSOW 页面本身。
-     不接管播放器，不拦截 window.open，不屏蔽广告。 */
+  /* PC 版：MissAV 的 BTSOW / 磁力下载 / 右下角浮层广告屏蔽，以及 BTSOW 页面本身。
+     不接管播放器，不拦截 window.open。 */
 
   var BTN_ATTR = "data-via-missav-extra";
   var BTN_ID = "via-missav-extra-btn";
   var STYLE_ID = "via-missav-extra-style";
+  var AD_STYLE_ID = "via-missav-pc-ad-style";
   var MAGNET_ID = "via-missav-magnets";
   var MAGNET_BTN_ID = "via-missav-magnet-btn";
   var MAX_TRIES = 40;
   var TRY_EVERY_MS = 400;
+  var PROMO_CORNER_RE = /黄果|短剧|看短剧|免费短剧|追剧神器|点击安装|立即下载APP|打开APP/;
 
   function $(sel, root) {
     return (root || document).querySelector(sel);
@@ -2516,12 +2518,306 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
     }
   }
 
+  function injectAdCss() {
+    var parent = document.head || document.documentElement;
+    var style = document.getElementById(AD_STYLE_ID);
+    if (!parent) return;
+    if (!style) {
+      style = document.createElement("style");
+      style.id = AD_STYLE_ID;
+      parent.appendChild(style);
+    }
+    style.textContent =
+      'div[class*="fixed"][class*="bottom-"][class*="right-"],' +
+      'div[class*="fixed"][class*="right-"][class*="bottom-"],' +
+      'body > iframe[style*="position:fixed"],' +
+      'body > iframe[style*="position: fixed"],' +
+      'iframe[src*="tsyndicate"],iframe[src*="exoclick"],iframe[src*="juicyads"],' +
+      'iframe[src*="myavlive"],iframe[src*="smartpop"],iframe[src*="stripcash"],' +
+      'iframe[src*="inpage"],iframe[src*="liveef"],' +
+      '[data-ts-spot],#b-a-b,[class*="ts-outstream"],[class*="ts-inpage"],[class*="inpage-push"],' +
+      '[data-via-missav-ad="1"]{display:none!important;pointer-events:none!important;' +
+      "visibility:hidden!important;opacity:0!important;height:0!important;overflow:hidden!important;}";
+  }
+
+  function isMainPlayer(el) {
+    if (!el || el.tagName !== "VIDEO") return false;
+    if (el.id === "player" || el.classList && el.classList.contains("player")) return true;
+    if (el.closest && el.closest("#player, .plyr, .plyr__video-wrapper")) return true;
+    var rect = el.getBoundingClientRect();
+    return rect.width >= Math.min(480, (window.innerWidth || 0) * 0.45);
+  }
+
+  function holdsMainPlayer(el) {
+    var videos;
+    var i;
+    if (!el || !el.querySelector) return false;
+    if (el.id === "player" || (el.classList && el.classList.contains("plyr"))) return true;
+    videos = el.querySelectorAll("video");
+    for (i = 0; i < videos.length; i++) {
+      if (isMainPlayer(videos[i])) return true;
+    }
+    return false;
+  }
+
+  function isAdProtected(el) {
+    if (!el || el === document.body || el === document.documentElement) return true;
+    if (isOurButton(el) || el.id === "via-missav-toast" || el.id === MAGNET_ID || el.id === "via-nasxl-dialog") {
+      return true;
+    }
+    if (el.id === "player" || el.tagName === "H1" || el.tagName === "VIDEO") return true;
+    if (holdsMainPlayer(el)) return true;
+    if (el.closest && el.closest("#" + MAGNET_ID + ", #via-nasxl-dialog, #" + BTN_ID + ", #" + MAGNET_BTN_ID)) {
+      return true;
+    }
+    return false;
+  }
+
+  function hideAdNode(el) {
+    if (!el || isAdProtected(el) || holdsMainPlayer(el)) return;
+    el.setAttribute("data-via-missav-ad", "1");
+    el.style.setProperty("display", "none", "important");
+    el.style.setProperty("visibility", "hidden", "important");
+    el.style.setProperty("pointer-events", "none", "important");
+    el.style.setProperty("opacity", "0", "important");
+    el.hidden = true;
+  }
+
+  function inRecommendCard(el) {
+    var node = el;
+    var hops = 0;
+    var cls;
+    if (!el) return false;
+    if ((el.id || "").indexOf("preview-") === 0) return true;
+    while (node && node.nodeType === 1 && hops < 8) {
+      if (node === document.body || node === document.documentElement) return false;
+      cls = node.className && node.className.toString ? node.className.toString() : "";
+      if (/thumbnail|preview/.test(cls) && !/\bplyr\b|\bplayer\b/.test(cls)) return true;
+      node = node.parentElement;
+      hops += 1;
+    }
+    return false;
+  }
+
+  function screenView() {
+    var vv = window.visualViewport;
+    var width = window.innerWidth || 1;
+    var height = window.innerHeight || 1;
+    var left = 0;
+    var top = 0;
+    if (vv && vv.width > 0 && vv.height > 0) {
+      width = vv.width;
+      height = vv.height;
+      left = vv.offsetLeft || 0;
+      top = vv.offsetTop || 0;
+    }
+    return { left: left, top: top, width: width, height: height, right: left + width, bottom: top + height };
+  }
+
+  function floatingHost(el) {
+    var hops = 0;
+    var style;
+    while (el && hops < 8) {
+      if (el === document.body || el === document.documentElement) return null;
+      if (isAdProtected(el) || holdsMainPlayer(el)) return null;
+      if (window.getComputedStyle) {
+        style = window.getComputedStyle(el);
+        if (style && (style.position === "fixed" || style.position === "sticky" || style.position === "absolute")) {
+          return el;
+        }
+      }
+      el = el.parentElement;
+      hops += 1;
+    }
+    return null;
+  }
+
+  function isCornerFloat(el) {
+    var style;
+    var rect;
+    var view;
+    var text;
+    var pos;
+    if (!el || el.nodeType !== 1 || isAdProtected(el) || holdsMainPlayer(el) || inRecommendCard(el)) return false;
+    if (!window.getComputedStyle) return false;
+    style = window.getComputedStyle(el);
+    if (!style) return false;
+    pos = style.position;
+    if (pos !== "fixed" && pos !== "sticky" && pos !== "absolute") return false;
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    rect = el.getBoundingClientRect();
+    view = screenView();
+    if (!rect || rect.width < 48 || rect.height < 48) return false;
+    if (rect.width > view.width * 0.82 || rect.height > view.height * 0.55) return false;
+    if (rect.right < view.right - Math.min(280, view.width * 0.4)) return false;
+    if (rect.bottom < view.bottom - Math.min(340, view.height * 0.4)) return false;
+    text = compactText(el).slice(0, 48);
+    if (PROMO_CORNER_RE.test(text)) return true;
+    if (el.tagName === "IFRAME" || el.tagName === "VIDEO") return true;
+    if (el.querySelector && el.querySelector("iframe, video, img, a[target='_blank']")) return true;
+    if (pos === "fixed" || pos === "sticky") return true;
+    return false;
+  }
+
+  function hideFloatingAdTree(el) {
+    var parent;
+    hideAdNode(el);
+    parent = el.parentElement;
+    if (
+      parent &&
+      parent !== document.body &&
+      parent !== document.documentElement &&
+      !isAdProtected(parent) &&
+      !holdsMainPlayer(parent) &&
+      parent.childElementCount <= 3 &&
+      isCornerFloat(parent)
+    ) {
+      hideAdNode(parent);
+    }
+  }
+
+  function hideKnownCornerSelectors() {
+    var selectors = [
+      'div[class*="fixed"][class*="bottom-"][class*="right-"]',
+      'div[class*="fixed"][class*="right-"][class*="bottom-"]',
+      'body > iframe[style*="position:fixed"]',
+      'body > iframe[style*="position: fixed"]',
+      'iframe[src*="tsyndicate"]',
+      'iframe[src*="exoclick"]',
+      'iframe[src*="juicyads"]',
+      'iframe[src*="myavlive"]',
+      "[data-ts-spot]",
+      "#b-a-b"
+    ];
+    var i;
+    var n;
+    var nodes;
+    for (i = 0; i < selectors.length; i++) {
+      try {
+        nodes = document.querySelectorAll(selectors[i]);
+      } catch (e) {
+        nodes = [];
+      }
+      for (n = 0; n < nodes.length; n++) hideAdNode(nodes[n]);
+    }
+  }
+
+  function sweepCornerHits() {
+    var points;
+    var p;
+    var stack;
+    var i;
+    var host;
+    var view;
+    if (!isWatchPath() || !document.elementsFromPoint) return;
+    view = screenView();
+    points = [
+      [view.right - 16, view.bottom - 16],
+      [view.right - 48, view.bottom - 48],
+      [view.right - 16, view.bottom - 120],
+      [view.right - 140, view.bottom - 16],
+      [view.right - 80, view.bottom - 80],
+      [view.right - 200, view.bottom - 90],
+      [view.right - 180, view.bottom - 180]
+    ];
+    for (p = 0; p < points.length; p++) {
+      try {
+        stack = document.elementsFromPoint(points[p][0], points[p][1]) || [];
+      } catch (e) {
+        stack = [];
+      }
+      for (i = 0; i < stack.length; i++) {
+        if (inRecommendCard(stack[i])) continue;
+        host = floatingHost(stack[i]);
+        if (host && !inRecommendCard(host) && isCornerFloat(host)) hideFloatingAdTree(host);
+      }
+    }
+  }
+
+  function hideBodyCornerAds() {
+    var view;
+    var nodes;
+    var i;
+    var node;
+    if (!document.body) return;
+    view = screenView();
+    nodes = [];
+    for (node = document.body.firstElementChild; node; node = node.nextElementSibling) nodes.push(node);
+    try {
+      node = document.querySelectorAll(
+        "iframe, video, [style*='position:fixed'], [style*='position: fixed'], [style*='position:absolute'], [class*='fixed'], [class*='absolute']"
+      );
+      for (i = 0; i < node.length; i++) nodes.push(node[i]);
+    } catch (e) {}
+    for (i = 0; i < nodes.length; i++) {
+      if (isCornerFloat(nodes[i])) hideFloatingAdTree(nodes[i]);
+    }
+    void view;
+  }
+
+  function hidePromoCornerAds() {
+    var nodes;
+    var i;
+    var el;
+    var host;
+    var text;
+    if (!isWatchPath() || !document.body) return;
+    try {
+      nodes = document.body.querySelectorAll("div, a, aside, section, figure");
+    } catch (e) {
+      return;
+    }
+    for (i = 0; i < nodes.length && i < 2500; i++) {
+      el = nodes[i];
+      if (!el || isAdProtected(el) || holdsMainPlayer(el) || inRecommendCard(el)) continue;
+      text = compactText(el);
+      if (!text || text.length > 36) continue;
+      if (!PROMO_CORNER_RE.test(text)) continue;
+      host = floatingHost(el) || el;
+      if (isCornerFloat(host) || PROMO_CORNER_RE.test(compactText(host).slice(0, 48))) {
+        hideFloatingAdTree(host);
+      }
+    }
+  }
+
+  function sweepFloatingAds() {
+    injectAdCss();
+    hideKnownCornerSelectors();
+    hideBodyCornerAds();
+    sweepCornerHits();
+    hidePromoCornerAds();
+  }
+
+  function scheduleAdSweep() {
+    if (scheduleAdSweep.timer) return;
+    scheduleAdSweep.timer = window.setTimeout(function () {
+      scheduleAdSweep.timer = 0;
+      sweepFloatingAds();
+    }, 80);
+  }
+
+  function startFloatingAdWatch() {
+    if (startFloatingAdWatch.started) return;
+    startFloatingAdWatch.started = true;
+    injectAdCss();
+    sweepFloatingAds();
+    new MutationObserver(scheduleAdSweep).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "id", "src", "hidden"]
+    });
+    window.setInterval(sweepFloatingAds, 1000);
+  }
+
   function startMissav() {
     function tick() {
       insertCopyButton();
       armMagnetDownload();
       ensureMagnetButton();
+      if (isWatchPath()) sweepFloatingAds();
     }
+    startFloatingAdWatch();
     tick();
     var tries = 0;
     var timer = window.setInterval(function () {
