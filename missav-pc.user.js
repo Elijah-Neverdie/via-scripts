@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.4
-// @name:zh-CN   MissAV PC 辅助 1.1.4
+// @name         MissAV PC 辅助 1.1.5
+// @name:zh-CN   MissAV PC 辅助 1.1.5
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.1.4
+// @version      1.1.5
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -467,7 +467,8 @@
 
   function btsowLooksLikeSpaApp(text) {
     text = String(text || "");
-    return text.indexOf("bts.min.js") !== -1 || text.indexOf("bts-site-index") !== -1;
+    if (text.indexOf("bts.min.js") !== -1 || text.indexOf("bts-site-index") !== -1) return true;
+    return text.indexOf("搜一搜啥都有") !== -1 && text.indexOf("立即搜索") !== -1;
   }
 
   function btsowLooksLikeClassicApp(text) {
@@ -703,11 +704,28 @@
     return btsowResolveFlight;
   }
 
+  function btsowBuildSearchUrl(origin, code) {
+    var host = btsowNormalizeHost(origin);
+    var term = String(code || "").replace(/^\s+|\s+$/g, "");
+    var enc = encodeURIComponent(term);
+    // 当前 so2 / bt 外壳后端用 query：/search?key=番号&ap=1（旧版 /search/番号 打不开）
+    if (
+      btsowHostIs(host, "so2.btsow.top") ||
+      btsowHostIs(host, "btsow.top") ||
+      btsowHostIs(host, "bt1.btsow.me") ||
+      btsowHostIs(host, "bt2.btsow.me") ||
+      /\.btsow\.top$/i.test(host)
+    ) {
+      return BTSOW_SEARCH_ORIGIN + "/search?key=" + enc + "&ap=1";
+    }
+    return String(origin || "").replace(/\/+$/, "") + "/search/" + enc;
+  }
+
   function btsowSearchUrl(code) {
     var term = String(code || "").replace(/^\s+|\s+$/g, "");
     return btsowResolveOrigin().then(function (origin) {
       if (!origin) throw new Error("没有可用的 BTSOW 搜索站");
-      return origin.replace(/\/+$/, "") + "/search/" + encodeURIComponent(term);
+      return btsowBuildSearchUrl(origin, term);
     });
   }
 
@@ -789,7 +807,7 @@
   }
 
   function btsowSearchPath(code) {
-    return "/search/" + encodeURIComponent(String(code || "").replace(/^\s+|\s+$/g, ""));
+    return "/search?key=" + encodeURIComponent(String(code || "").replace(/^\s+|\s+$/g, "")) + "&ap=1";
   }
 
   function btsowSavePending(code) {
@@ -841,7 +859,7 @@
       origin = BTSOW_SEARCH_ORIGIN;
     }
     if (!origin) return false;
-    dest = origin.replace(/\/+$/, "") + btsowSearchPath(pending.code);
+    dest = btsowBuildSearchUrl(origin, pending.code);
     if ((location.href || "").replace(/\/+$/, "") === dest.replace(/\/+$/, "")) return false;
     try {
       location.replace(dest);
@@ -860,7 +878,7 @@
     }
     function openFallback(reason) {
       var copied = copyText(term);
-      var searchUrl = BTSOW_SEARCH_ORIGIN + btsowSearchPath(term);
+      var searchUrl = btsowBuildSearchUrl(BTSOW_SEARCH_ORIGIN, term);
       btsowSavePending(term);
       navigateTab(tab, searchUrl);
       toast(
@@ -885,7 +903,7 @@
           return btsowProbeHost(btsowNormalizeHost(origin), 0).then(function (alive) {
             if (alive) {
               btsowSavePending(term);
-              navigateTab(tab, alive.replace(/\/+$/, "") + btsowSearchPath(term));
+              navigateTab(tab, btsowBuildSearchUrl(alive, term));
               finish();
               return;
             }
@@ -2585,10 +2603,22 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
   function btsowJumpShellIfNeeded() {
     var origin;
     var dest;
+    var matched;
+    var code;
     if (!btsowIsShellDocument()) return false;
     origin = btsowShellOriginFromHtml(document.documentElement ? document.documentElement.innerHTML : "");
     if (!origin || btsowNormalizeHost(origin) === btsowNormalizeHost(location.hostname)) return false;
-    dest = origin.replace(/\/+$/, "") + (location.pathname || "/") + (location.search || "") + (location.hash || "");
+    matched = String(location.pathname || "").match(/^\/search\/([^/?#]+)/i);
+    if (matched) {
+      try {
+        code = decodeURIComponent(matched[1]);
+      } catch (e0) {
+        code = matched[1];
+      }
+      dest = btsowBuildSearchUrl(origin, code);
+    } else {
+      dest = origin.replace(/\/+$/, "") + (location.pathname || "/") + (location.search || "") + (location.hash || "");
+    }
     try {
       location.replace(dest);
     } catch (e) {

@@ -67,7 +67,7 @@
  *   2. 否则立刻并行探测内置候选，以及缓存里的官方主机。不等防走失页。
  *   3. 同时刷新 tellme.pw/btsow 与 btsow.icu。列表里多出来的官方主机会加入同一次竞速，
  *      但不能挡住已经成功的探测。探测到 iframe 外壳时，会继续探测外壳里的真实源站。
- *   4. 第一个确认能打开搜索应用的源站胜出，其余探测会中止。搜索地址是 https://{origin}/search/{code}。
+ *   4. 第一个确认能打开搜索应用的源站胜出，其余探测会中止。搜索地址：旧 SPA 为 https://{origin}/search/{code}；当前 so2 为 https://so2.btsow.top/search?key={code}&ap=1。
  *   5. 把胜出的源站写回缓存。以后失败时传 { failedOrigin: origin }，丢掉缓存并重新并行探测。
  *
  * 搜索结果标题左侧是一个只有图标的 Download To Nas。点击直接提交该行磁力，不进入详情页。
@@ -80,7 +80,7 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.4.1';
+  var VERSION = '2.4.2';
   var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
   // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
   var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
@@ -1032,7 +1032,9 @@
 
   function looksLikeSpaApp(text) {
     text = String(text || '');
-    return text.indexOf('bts.min.js') !== -1 || text.indexOf('bts-site-index') !== -1;
+    if (text.indexOf('bts.min.js') !== -1 || text.indexOf('bts-site-index') !== -1) return true;
+    // 当前 so2 首页/搜索页（搜一搜啥都有）
+    return text.indexOf('搜一搜啥都有') !== -1 && text.indexOf('立即搜索') !== -1;
   }
 
   function looksLikeClassicApp(text) {
@@ -1249,11 +1251,22 @@
     return resolveFlight;
   }
 
+  function buildSearchUrl(origin, code) {
+    var host = normalizeHost(origin);
+    var term = String(code || '').replace(/^\s+|\s+$/g, '');
+    var enc = encodeURIComponent(term);
+    // 当前 so2 / bt 外壳后端用 query：/search?key=番号&ap=1（/search/番号 无法加载）
+    if (hostIs(host, 'so2.btsow.top') || hostIs(host, 'btsow.top') || hostIs(host, 'bt1.btsow.me') || hostIs(host, 'bt2.btsow.me') || /\.btsow\.top$/i.test(host)) {
+      return 'https://so2.btsow.top/search?key=' + enc + '&ap=1';
+    }
+    return String(origin || '').replace(/\/+$/, '') + '/search/' + enc;
+  }
+
   function searchUrl(code) {
     var term = String(code || '').replace(/^\s+|\s+$/g, '');
     return resolveAvailableBtsowOrigin().then(function (origin) {
       if (!origin) throw nasError('没有可用的 BTSOW 搜索站');
-      return origin.replace(/\/+$/, '') + '/search/' + encodeURIComponent(term);
+      return buildSearchUrl(origin, term);
     });
   }
 
@@ -1470,12 +1483,21 @@
     var html;
     var origin;
     var dest;
+    var matched;
+    var code;
     if (!isShellDocument()) return false;
     try { html = document.documentElement ? document.documentElement.innerHTML : ''; }
     catch (e) { html = ''; }
     origin = shellOriginFromHtml(html);
     if (!origin || normalizeHost(origin) === pageHost()) return false;
-    dest = origin.replace(/\/+$/, '') + (location.pathname || '/') + (location.search || '') + (location.hash || '');
+    matched = String(location.pathname || '').match(/^\/search\/([^/?#]+)/i);
+    if (matched) {
+      try { code = decodeURIComponent(matched[1]); }
+      catch (e0) { code = matched[1]; }
+      dest = buildSearchUrl(origin, code);
+    } else {
+      dest = origin.replace(/\/+$/, '') + (location.pathname || '/') + (location.search || '') + (location.hash || '');
+    }
     if (typeof window.__btsowNavigate === 'function') {
       window.__btsowNavigate(dest);
       return true;
@@ -1537,6 +1559,7 @@
     refreshOfficialHosts: refreshOfficialHosts,
     resolveAvailableBtsowOrigin: resolveAvailableBtsowOrigin,
     searchUrl: searchUrl,
+    buildSearchUrl: buildSearchUrl,
     invalidateOrigin: invalidateOrigin,
     magnetFromAnchor: magnetFromAnchor
   };

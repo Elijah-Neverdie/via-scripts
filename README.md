@@ -1,6 +1,6 @@
 # MissAV Via 辅助
 
-给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.18.4**。
+给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.18.5**。
 
 脚本不再接管网站的播放器：控制条、清晰度、下载图标、亮度音量和拖动进度全部使用网站和 Via 自带的功能（代码里保留旧的整套改造开关 `PLAYER_CONTROLS_ENABLED`，默认关闭）。在原生播放器之上只叠加两样东西：左中右三分区双击，以及 5m / 3m / 1m 快进快退按钮。磁力列表和 BTSOW 页面上的 NAS 迅雷按钮、性冷淡排版来自 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 的两个库，在发布时打进安装包，不再在本仓库里维护第二份。
 
@@ -18,7 +18,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 
 https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
 
-源文件是仓库根目录的 `missav-pc.user.js`，当前版本 **1.1.4**（油猴里显示为「MissAV PC 辅助 1.1.4」）。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、磁力列表与 NAS 迅雷、右下角悬浮广告屏蔽，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。搜索后端全挂时会直接打开 `so2` 搜索 URL 并复制番号。
+源文件是仓库根目录的 `missav-pc.user.js`，当前版本 **1.1.5**（油猴里显示为「MissAV PC 辅助 1.1.5」）。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、磁力列表与 NAS 迅雷、右下角悬浮广告屏蔽，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。当前 so2 搜索地址为 `https://so2.btsow.top/search?key=番号&ap=1`。
 
 ### 用 Violentmonkey 从 GitHub 安装（不要 Local）
 
@@ -42,7 +42,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-p
 
 ### MissAV 页面
 
-- 分享按钮旁边的按钮是「BTSOW」。点击后向共享库要当前可用的官方搜索站，打开 `https://{可用官方搜索站}/search/番号`，例如 `https://btsow.yachts/search/DAL-013` 或 Classic 的 `https://so2.btsow.top/search/DAL-013`。地址不再写死某一个域名。库会立刻并行探测 SPA / Classic 内置候选，第一个确认能打开搜索应用的源站胜出，其余探测中止；探测到 `bt1`/`bt2` 这类 iframe 外壳时会继续追真实源站。成功的源站一直用到它真的失败，不再按 12 小时过期。选中的源站随后打不开（连不上，或跳到防走失页）时，脚本作废这次缓存并再探测一次。
+- 分享按钮旁边的按钮是「BTSOW」。点击后向共享库要当前可用的官方搜索站。旧 SPA 打开 `https://{源站}/search/番号`；当前 so2 打开 `https://so2.btsow.top/search?key=番号&ap=1`。库会立刻并行探测内置候选，第一个确认能打开搜索应用的源站胜出；探测到 `bt1`/`bt2` 外壳时会继续追真实源站。成功的源站一直用到它真的失败；随后打不开时作废缓存并再探测。
 - 「收藏」「片单」右侧的「下载」（繁体页面为「下載」）改为弹出磁力下载列表，数据来自页面里的「磁力下载」标签；每一项右侧有「Download To Nas」按钮，用共享的 `NasXunleiButton` 提交到 NAS 迅雷。
 - 有些影片网页本身没有「下载」按钮：只要「磁力下载」里有可用链接，脚本会在「分享」左侧补一个样式一致的「下载」按钮，点击弹出同样的磁力列表；网页自带「下载」时不重复添加。
 - 磁力列表的排序：名称带中文字幕标记的排在前面（`C`、`-C`、`_C`、`UC`、`ch`、`chs`、`cht`，以及「中文字幕」「字幕」「中字」等；名称里的零宽字符会先去掉）；两组内部都按体积从大到小，体积相同保持页面原来的先后，没有体积的排在本组最后。
