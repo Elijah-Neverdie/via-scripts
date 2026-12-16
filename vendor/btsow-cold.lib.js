@@ -80,7 +80,7 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.4.0';
+  var VERSION = '2.4.1';
   var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
   // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
   var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
@@ -1088,43 +1088,58 @@
     return text.indexOf('tm-links') !== -1 || text.indexOf('tm-page') !== -1;
   }
 
-  function probeHost(host, hops, token) {
-    var requestUrl = 'https://' + host + PROBE_PATH;
+  function followShellOrApp(host, hops, token, text) {
+    var shellOrigin;
+    var nextHost;
+    if (looksLikeSearchApp(text) && !looksLikePortal(text)) return Promise.resolve('https://' + host);
+    if (looksLikeShell(text)) {
+      shellOrigin = shellOriginFromHtml(text);
+      nextHost = normalizeHost(shellOrigin);
+      if (!nextHost || nextHost === host || isPortalHost(nextHost)) return Promise.resolve('');
+      return probeHost(nextHost, hops + 1, token);
+    }
+    return Promise.resolve('');
+  }
+
+  function probeHost(host, hops, token, path) {
+    var probePath = path || PROBE_PATH;
+    var requestUrl = 'https://' + host + probePath;
+    var triedHome = probePath === '/';
     if ((token && token.aborted) || hops > 5 || !host || isPortalHost(host)) return Promise.resolve('');
     return httpGet(requestUrl, 8000, token).then(function (r) {
       var status = Number(r.status) || 0;
       var finalHost = normalizeHost(r.finalUrl);
       var location = headerValue(r.headers, 'location');
       var nextHost;
-      var shellOrigin;
       if (token && token.aborted) return '';
       if (finalHost && finalHost !== host) {
         if (isPortalHost(finalHost) || looksLikePortal(r.text)) return '';
-        if (looksLikeSearchApp(r.text)) return 'https://' + finalHost;
-        if (looksLikeShell(r.text)) {
-          shellOrigin = shellOriginFromHtml(r.text);
-          nextHost = normalizeHost(shellOrigin);
-          if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
-          return probeHost(nextHost, hops + 1, token);
-        }
-        return '';
+        return followShellOrApp(finalHost, hops, token, r.text).then(function (origin) {
+          if (origin) return origin;
+          if (!triedHome) return probeHost(host, hops, token, '/');
+          return '';
+        });
       }
       if (status >= 300 && status < 400 && location) {
         nextHost = normalizeHost(resolveRedirect(requestUrl, location));
-        if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
+        if (!nextHost || nextHost === host || isPortalHost(nextHost)) {
+          if (!triedHome) return probeHost(host, hops, token, '/');
+          return '';
+        }
         return probeHost(nextHost, hops + 1, token);
       }
-      if (status >= 200 && status < 300 && looksLikeShell(r.text)) {
-        shellOrigin = shellOriginFromHtml(r.text);
-        nextHost = normalizeHost(shellOrigin);
-        if (!nextHost || nextHost === host || isPortalHost(nextHost)) return '';
-        return probeHost(nextHost, hops + 1, token);
+      if (status >= 200 && status < 300) {
+        return followShellOrApp(host, hops, token, r.text).then(function (origin) {
+          if (origin) return origin;
+          // bt1/bt2 只在首页返回 iframe 外壳，/search/* 是 nginx 404。
+          if (!triedHome) return probeHost(host, hops, token, '/');
+          return '';
+        });
       }
-      if (status >= 200 && status < 300 && looksLikeSearchApp(r.text) && !looksLikePortal(r.text)) {
-        return 'https://' + host;
-      }
+      if (!triedHome) return probeHost(host, hops, token, '/');
       return '';
     }, function () {
+      if (!triedHome) return probeHost(host, hops, token, '/');
       return '';
     });
   }

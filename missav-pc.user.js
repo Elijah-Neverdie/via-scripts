@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.0
-// @name:zh-CN   MissAV PC 辅助 1.1.0
+// @name         MissAV PC 辅助 1.1.1
+// @name:zh-CN   MissAV PC 辅助 1.1.1
 // @namespace    missav-pc-extra
-// @version      1.1.0
+// @version      1.1.1
 // @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       local
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
@@ -538,8 +538,23 @@
     return btsowHostsFlight;
   }
 
-  function btsowProbeHost(host, hops) {
-    var requestUrl = "https://" + host + BTSOW_PROBE_PATH;
+  function btsowFollowShellOrApp(host, hops, text) {
+    var shellOrigin;
+    var nextHost;
+    if (btsowLooksLikeApp(text) && !btsowLooksLikePortal(text)) return Promise.resolve("https://" + host);
+    if (btsowLooksLikeShell(text)) {
+      shellOrigin = btsowShellOriginFromHtml(text);
+      nextHost = btsowNormalizeHost(shellOrigin);
+      if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return Promise.resolve("");
+      return btsowProbeHost(nextHost, hops + 1);
+    }
+    return Promise.resolve("");
+  }
+
+  function btsowProbeHost(host, hops, path) {
+    var probePath = path || BTSOW_PROBE_PATH;
+    var requestUrl = "https://" + host + probePath;
+    var triedHome = probePath === "/";
     if (hops > 5 || !host || btsowIsPortalHost(host)) return Promise.resolve("");
     return btsowHttpGet(requestUrl, 8000).then(
       function (r) {
@@ -547,35 +562,35 @@
         var finalHost = btsowNormalizeHost(r.finalUrl);
         var location = btsowHeaderValue(r.headers, "location");
         var nextHost;
-        var shellOrigin;
         if (finalHost && finalHost !== host) {
           if (btsowIsPortalHost(finalHost) || btsowLooksLikePortal(r.text)) return "";
-          if (btsowLooksLikeApp(r.text)) return "https://" + finalHost;
-          if (btsowLooksLikeShell(r.text)) {
-            shellOrigin = btsowShellOriginFromHtml(r.text);
-            nextHost = btsowNormalizeHost(shellOrigin);
-            if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return "";
-            return btsowProbeHost(nextHost, hops + 1);
-          }
-          return "";
+          return btsowFollowShellOrApp(finalHost, hops, r.text).then(function (origin) {
+            if (origin) return origin;
+            if (!triedHome) return btsowProbeHost(host, hops, "/");
+            return "";
+          });
         }
         if (status >= 300 && status < 400 && location) {
           nextHost = btsowNormalizeHost(btsowResolveRedirect(requestUrl, location));
-          if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return "";
+          if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) {
+            if (!triedHome) return btsowProbeHost(host, hops, "/");
+            return "";
+          }
           return btsowProbeHost(nextHost, hops + 1);
         }
-        if (status >= 200 && status < 300 && btsowLooksLikeShell(r.text)) {
-          shellOrigin = btsowShellOriginFromHtml(r.text);
-          nextHost = btsowNormalizeHost(shellOrigin);
-          if (!nextHost || nextHost === host || btsowIsPortalHost(nextHost)) return "";
-          return btsowProbeHost(nextHost, hops + 1);
+        if (status >= 200 && status < 300) {
+          return btsowFollowShellOrApp(host, hops, r.text).then(function (origin) {
+            if (origin) return origin;
+            // bt1/bt2 只在首页返回 iframe 外壳，/search/* 是 nginx 404。
+            if (!triedHome) return btsowProbeHost(host, hops, "/");
+            return "";
+          });
         }
-        if (status >= 200 && status < 300 && btsowLooksLikeApp(r.text) && !btsowLooksLikePortal(r.text)) {
-          return "https://" + host;
-        }
+        if (!triedHome) return btsowProbeHost(host, hops, "/");
         return "";
       },
       function () {
+        if (!triedHome) return btsowProbeHost(host, hops, "/");
         return "";
       }
     );
@@ -691,8 +706,18 @@
     function finish() {
       if (typeof done === "function") done();
     }
+    function openShellHome() {
+      openExternal("https://bt1.btsow.me/");
+      toast("BTSOW 搜索后端暂时不可用。已打开入口页，请手动搜索：" + code, true, 12000);
+      finish();
+    }
     function fail(err) {
-      toast((err && err.message) || "BTSOW 搜索失败", true);
+      var msg = (err && err.message) || "BTSOW 搜索失败";
+      if (String(msg).indexOf("没有可用") !== -1) {
+        openShellHome();
+        return;
+      }
+      toast(msg, true);
       finish();
     }
     function attempt(failedOrigin) {
