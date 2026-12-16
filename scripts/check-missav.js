@@ -144,8 +144,12 @@ function viaApi(source, hooks) {
       "var location = hooks.location;\n" +
       "var GM_xmlhttpRequest = hooks.gm;\n" +
       "var GM = undefined;\n" +
+      "var nativeOpen = function () { return null; };\n" +
       "function toast(message, isError, ms) { hooks.toasts.push({ message: message, isError: !!isError, ms: ms }); }\n" +
       "function openExternal(url) { hooks.opened.push(url); }\n" +
+      "function openBlankTab() { return { type: 'test' }; }\n" +
+      "function navigateTab(tab, url) { openExternal(url); }\n" +
+      "function copyText() { return false; }\n" +
       body + "\n" +
       "return { openBtsowSearch: openBtsowSearch, classifyBtsowResponse: classifyBtsowResponse, usesBtsowPage: usesBtsowPage };\n" +
     "})",
