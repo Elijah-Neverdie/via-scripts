@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.19.0
-// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（点击后停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；“sukebei”按钮列出 Sukebei 磁力并可下载到 NAS 迅雷；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
+// @version      1.20.0
+// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（垂直居中，避开两侧控件；跳转缓冲完成后再停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；“sukebei”按钮列出 Sukebei 磁力并可下载到 NAS 迅雷；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
@@ -4934,8 +4934,8 @@
   /* ================= 播放器叠加：双击三分区 + 5m/3m/1m 快进快退 =================
    * 不接管网站的播放器和控制条，只在其容器里叠加：
    * 左 1/3 双击快退 15 秒，中 1/3 双击播放/暂停，右 1/3 双击快进 15 秒；
-   * 控制条上方多一排 5m / 3m / 1m 快退快进按钮，平时跟着控制条隐藏。
-   * 点过这些按钮后整条再停留 2 秒，期间再点就重新计时，之后恢复成和控制条一起隐藏。
+   * 画面垂直中央左右两侧各有一组 5m / 3m / 1m 快退快进按钮，平时跟着控制条隐藏。
+   * 按钮会避开左右两侧的倍速、锁定和圆形控件；点过这些按钮后，等跳转位置缓冲完成再停留 2 秒，期间再点就重新等待，之后恢复成和控制条一起隐藏。
    * 全屏时视频铺满画面，用 object-fit:cover 裁掉黑边且不拉伸；退出全屏后选择器失效，恢复原来的适应。
    * 覆盖 Plyr 的 .plyr--fullscreen-active / .plyr--fullscreen-fallback，以及 Fullscreen API 和 webkit 全屏。
    * 视频被交给系统原生全屏层时，页面 CSS 到不了那一层。
@@ -4951,8 +4951,8 @@
     "#via-tap-hud .via-t-flash{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;" +
     "background:rgba(0,0,0,.58);color:#fff;display:none;align-items:center;justify-content:center;}" +
     "#via-tap-hud .via-t-flash.on{display:flex;animation:via-tap-pulse .45s ease forwards;}" +
-    "#via-skip-bar{position:absolute;left:0;right:0;bottom:56px;z-index:6;display:flex;justify-content:space-between;align-items:flex-end;" +
-    "padding:0 8px 2px;pointer-events:none;color:#fff;transition:opacity .25s ease;}" +
+    "#via-skip-bar{position:absolute;left:0;right:0;top:50%;bottom:auto;transform:translateY(-50%);z-index:6;display:flex;justify-content:space-between;align-items:center;" +
+    "padding:0 8px;pointer-events:none;color:#fff;transition:opacity .25s ease;}" +
     ".plyr--hide-controls #via-skip-bar{opacity:0;visibility:hidden;}" +
     ".plyr--hide-controls #via-skip-bar.via-skip-hold{opacity:1;visibility:visible;}" +
     "#via-skip-bar .via-skip-group{display:flex;gap:2px;pointer-events:auto;}" +
@@ -4960,9 +4960,10 @@
     "border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:40px;line-height:1;}" +
     "#via-skip-bar button svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8));}" +
     "#via-skip-bar button span{font-size:11px;margin-top:2px;text-shadow:0 1px 2px rgba(0,0,0,.9);}" +
-    ".plyr--fullscreen-active #via-skip-bar{padding:0 16px 4px;}" +
-    ".plyr--fullscreen-active #via-skip-bar button{min-width:56px;padding:8px 12px;}" +
-    ".plyr--fullscreen-active #via-skip-bar button span{font-size:13px;}" +
+    ".plyr--fullscreen-active #via-skip-bar button,.plyr--fullscreen-fallback #via-skip-bar button{min-width:56px;padding:8px 12px;}" +
+    ".plyr--fullscreen-active #via-skip-bar button span,.plyr--fullscreen-fallback #via-skip-bar button span{font-size:13px;}" +
+    "#via-skip-bar.via-skip-tight button,.plyr--fullscreen-active #via-skip-bar.via-skip-tight button,.plyr--fullscreen-fallback #via-skip-bar.via-skip-tight button{min-width:34px;padding:4px 4px;}" +
+    "#via-skip-bar.via-skip-tight button span,.plyr--fullscreen-active #via-skip-bar.via-skip-tight button span{font-size:10px;}" +
     ":fullscreen .plyr,:-webkit-full-screen .plyr{position:absolute!important;top:0!important;right:0!important;bottom:0!important;left:0!important;width:100%!important;height:100%!important;max-height:none!important;}" +
     ".plyr--fullscreen-active .plyr__video-wrapper,.plyr--fullscreen-fallback .plyr__video-wrapper," +
     ".plyr:fullscreen .plyr__video-wrapper,.plyr:-webkit-full-screen .plyr__video-wrapper," +
@@ -5004,6 +5005,10 @@
     var streakTimer = 0;
     var flashTimer = 0;
     var skipHoldTimer = 0;
+    var skipHoldArmed = false;
+    var skipHoldClickAt = 0;
+    var skipHoldExpectTime = null;
+    var skipHoldSawSeeked = false;
 
     function mainVideo() {
       return $(".plyr video") || $("#player video");
@@ -5063,6 +5068,7 @@
       var v = mainVideo();
       if (seekTarget === null || !v) return;
       seekIssued = seekTarget;
+      if (skipHoldArmed) skipHoldExpectTime = seekTarget;
       try {
         v.currentTime = seekTarget;
       } catch (e) {}
@@ -5088,15 +5094,84 @@
         if (maybe && maybe.catch) maybe.catch(function () {});
       }
       if (wasPlaying) watchStall(v);
+      maybeStartSkipHold();
     }
 
     function onSeeked() {
-      if (seekTarget === null) return;
-      if (seekTarget !== seekIssued) {
-        flushSeek();
+      if (skipHoldArmed) skipHoldSawSeeked = true;
+      if (seekTarget !== null) {
+        if (seekTarget !== seekIssued) {
+          flushSeek();
+          maybeStartSkipHold();
+          return;
+        }
+        finishSeek(mainVideo());
+      }
+      maybeStartSkipHold();
+    }
+
+    /* 跳转后的新位置已经能继续播：不在 seeking，readyState 至少 HAVE_FUTURE_DATA（canplay），当前时间落在已缓冲区间。HLS 上 seeked 可能早于缓冲完成，所以不能只看 seeked。 */
+    function skipMediaReady(v) {
+      var t;
+      var buf;
+      var i;
+      var end;
+      if (!v || v.seeking) return false;
+      if ((v.readyState || 0) < 3) return false;
+      t = v.currentTime || 0;
+      try {
+        buf = v.buffered;
+      } catch (e) {
+        return true;
+      }
+      if (!buf || !buf.length) return true;
+      for (i = 0; i < buf.length; i++) {
+        if (t >= buf.start(i) - 0.05 && t <= buf.end(i) + 0.05) {
+          end = buf.end(i);
+          if (end - t >= 0.2) return true;
+          if (v.ended) return true;
+          if (v.duration && isFinite(v.duration) && t >= v.duration - 0.35) return true;
+          return false;
+        }
+      }
+      return false;
+    }
+
+    function startSkipHoldCountdown() {
+      if (skipHoldTimer) window.clearTimeout(skipHoldTimer);
+      skipHoldTimer = window.setTimeout(function () {
+        var node = document.getElementById("via-skip-bar");
+        skipHoldTimer = 0;
+        skipHoldArmed = false;
+        if (node) node.classList.remove("via-skip-hold");
+      }, 2000);
+    }
+
+    function maybeStartSkipHold() {
+      var v;
+      var t;
+      if (!skipHoldArmed || skipHoldTimer) return;
+      if (seekTarget !== null) return;
+      if (Date.now() - skipHoldClickAt < 80) return;
+      v = mainVideo();
+      if (!v || v.seeking) return;
+      t = v.currentTime || 0;
+      if (
+        skipHoldExpectTime !== null &&
+        !skipHoldSawSeeked &&
+        Math.abs(t - skipHoldExpectTime) > 0.75 &&
+        Date.now() - skipHoldClickAt < 1500
+      ) {
         return;
       }
-      finishSeek(mainVideo());
+      if (!skipMediaReady(v)) return;
+      skipHoldArmed = false;
+      skipHoldExpectTime = null;
+      startSkipHoldCountdown();
+    }
+
+    function onSkipMedia() {
+      maybeStartSkipHold();
     }
 
     /* seek 之后画面不动时，重新拉流并轻推一下 */
@@ -5239,16 +5314,18 @@
       return true;
     }
 
-    /* 点过 1m/3m/5m 后整条跳过按钮再留 2 秒。这段时间里再点一次就重新计时；到点后去掉停留，恢复成跟着控制条隐藏。 */
+    /* 点过 1m/3m/5m 后先保持显示。等这次跳转缓冲完成才开始 2 秒停留；缓冲中或这 2 秒里再点一次就重新等待。到点后去掉停留，恢复成跟着控制条隐藏。 */
     function holdSkipBar() {
       var bar = document.getElementById("via-skip-bar");
       if (bar) bar.classList.add("via-skip-hold");
-      if (skipHoldTimer) window.clearTimeout(skipHoldTimer);
-      skipHoldTimer = window.setTimeout(function () {
-        var node = document.getElementById("via-skip-bar");
+      if (skipHoldTimer) {
+        window.clearTimeout(skipHoldTimer);
         skipHoldTimer = 0;
-        if (node) node.classList.remove("via-skip-hold");
-      }, 2000);
+      }
+      skipHoldArmed = true;
+      skipHoldClickAt = Date.now();
+      skipHoldSawSeeked = false;
+      window.setTimeout(maybeStartSkipHold, 120);
     }
 
     function press(el, fn) {
@@ -5309,16 +5386,165 @@
       return bar;
     }
 
-    /* 按钮条贴在网站控制条上方；控制条高度在全屏时会变，所以每次都量 */
+    function skipBarExpanded(b, rect) {
+      var fs = document.fullscreenElement || document.webkitFullscreenElement;
+      var r = rect || (b && b.getBoundingClientRect());
+      if (!b || !r) return false;
+      if (b.classList.contains("plyr--fullscreen-active") || b.classList.contains("plyr--fullscreen-fallback")) return true;
+      if (fs && (fs === b || (b.contains && b.contains(fs)) || (fs.contains && fs.contains(b)))) return true;
+      return r.width >= window.innerWidth - 4 && r.height >= window.innerHeight * 0.82;
+    }
+
+    function skipBarCoarsePointer() {
+      try {
+        return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+      } catch (e) {
+        return "ontouchstart" in window;
+      }
+    }
+
+    function skipNodeBox(el) {
+      var st;
+      var r;
+      if (!el || el.nodeType !== 1) return null;
+      try {
+        st = window.getComputedStyle(el);
+      } catch (e) {
+        return null;
+      }
+      if (!st || st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return null;
+      r = el.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return null;
+      return r;
+    }
+
+    function skipOwnChrome(el) {
+      return Boolean(
+        el &&
+          el.closest &&
+          el.closest("#via-skip-bar,#via-tap-hud,.plyr__controls,.plyr__menu,.plyr__control--overlaid")
+      );
+    }
+
+    function skipLooksLikeSideControl(el, rect, playerRect) {
+      var text;
+      var label;
+      var cls;
+      if (!el || !rect || !playerRect) return false;
+      if (rect.width > 120 || rect.height > 120) return false;
+      text = String(el.textContent || "").replace(/\s+/g, "");
+      label = String((el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("title"))) || "");
+      cls = String(el.className || "");
+      if (/^\d+(\.\d+)?[xX]$/.test(text)) return true;
+      if (/lock|锁定|鎖定|解锁|解鎖|speed|倍速|播放速度/i.test(label + " " + cls + " " + (el.id || ""))) return true;
+      if (el.tagName === "BUTTON" || el.tagName === "A" || (el.getAttribute && el.getAttribute("role") === "button")) return true;
+      if (rect.width <= 72 && rect.height <= 72 && Math.abs(rect.width - rect.height) <= 16) {
+        if (rect.left <= playerRect.left + playerRect.width * 0.22) return true;
+        if (rect.right >= playerRect.right - playerRect.width * 0.22) return true;
+      }
+      return false;
+    }
+
+    function collectSkipSideNodes(player) {
+      var list = [];
+      var seen = [];
+      function addAll(scope, sel) {
+        var nodes;
+        var i;
+        if (!scope || !scope.querySelectorAll) return;
+        nodes = scope.querySelectorAll(sel);
+        for (i = 0; i < nodes.length; i++) {
+          if (seen.indexOf(nodes[i]) !== -1) continue;
+          seen.push(nodes[i]);
+          list.push(nodes[i]);
+        }
+      }
+      addAll(player, "button, a, [role='button'], [class*='lock'], [class*='speed'], [id*='lock'], [id*='speed']");
+      addAll(document.body, "button, a, [role='button'], [class*='lock'], [class*='speed'], [id*='lock'], [id*='speed']");
+      return list;
+    }
+
+    /* 按钮放在画面垂直中央。左右若碰到倍速、锁定或圆形边钮，就向内让出空隙，并尽量仍靠近两侧。 */
+    function layoutSkipBar(b, bar) {
+      var pr;
+      var br;
+      var nodes;
+      var i;
+      var el;
+      var r;
+      var expanded;
+      var minPad;
+      var gap;
+      var leftPad;
+      var rightPad;
+      var fallback;
+      var leftGroup;
+      var rightGroup;
+      var need;
+      var overflow;
+      if (!b || !bar) return;
+      bar.style.top = "50%";
+      bar.style.bottom = "auto";
+      bar.style.transform = "translateY(-50%)";
+      pr = b.getBoundingClientRect();
+      expanded = skipBarExpanded(b, pr);
+      minPad = expanded ? 16 : 8;
+      gap = 10;
+      leftPad = minPad;
+      rightPad = minPad;
+      bar.style.paddingLeft = leftPad + "px";
+      bar.style.paddingRight = rightPad + "px";
+      br = bar.getBoundingClientRect();
+      nodes = collectSkipSideNodes(b);
+      for (i = 0; i < nodes.length; i++) {
+        el = nodes[i];
+        if (skipOwnChrome(el)) continue;
+        r = skipNodeBox(el);
+        if (!r) continue;
+        if (r.bottom < br.top - 12 || r.top > br.bottom + 12) continue;
+        if (r.right < pr.left || r.left > pr.right) continue;
+        if (!skipLooksLikeSideControl(el, r, pr)) continue;
+        if (r.left <= pr.left + Math.max(96, pr.width * 0.24) && r.right > pr.left + 2) {
+          leftPad = Math.max(leftPad, Math.round(r.right - pr.left + gap));
+        }
+        if (r.right >= pr.right - Math.max(96, pr.width * 0.24) && r.left < pr.right - 2) {
+          rightPad = Math.max(rightPad, Math.round(pr.right - r.left + gap));
+        }
+      }
+      /* Via 全屏时倍速、锁定和左侧圆钮常常画在浏览器层，页面 DOM 量不到，横屏或全屏时按常见尺寸预留。 */
+      if (
+        expanded ||
+        (skipBarCoarsePointer() && pr.width >= window.innerWidth - 8 && window.innerWidth > window.innerHeight)
+      ) {
+        fallback = Math.max(56, Math.min(72, Math.round(pr.width * 0.07)));
+        leftPad = Math.max(leftPad, fallback);
+        rightPad = Math.max(rightPad, fallback);
+      }
+      leftGroup = bar.querySelector(".via-skip-group");
+      rightGroup = leftGroup && leftGroup.nextElementSibling;
+      bar.classList.remove("via-skip-tight");
+      need = (leftGroup ? leftGroup.offsetWidth : 0) + (rightGroup ? rightGroup.offsetWidth : 0) + 16;
+      overflow = leftPad + rightPad + need - pr.width;
+      if (overflow > 0) {
+        bar.classList.add("via-skip-tight");
+        need = (leftGroup ? leftGroup.offsetWidth : 0) + (rightGroup ? rightGroup.offsetWidth : 0) + 16;
+        overflow = leftPad + rightPad + need - pr.width;
+      }
+      if (overflow > 0) {
+        leftPad = Math.max(minPad, leftPad - Math.ceil(overflow / 2));
+        rightPad = Math.max(minPad, rightPad - Math.floor(overflow / 2));
+      }
+      bar.style.paddingLeft = leftPad + "px";
+      bar.style.paddingRight = rightPad + "px";
+    }
+
     function ensureBar() {
       var b = box();
       var bar = document.getElementById("via-skip-bar");
-      var controls;
       if (!b) return;
       if (!bar) bar = buildBar();
       if (bar.parentNode !== b) b.appendChild(bar);
-      controls = b.querySelector(".plyr__controls");
-      if (controls && controls.offsetHeight > 0) bar.style.bottom = controls.offsetHeight + 4 + "px";
+      layoutSkipBar(b, bar);
     }
 
     function ensureStyle() {
@@ -5331,15 +5557,23 @@
       parent.appendChild(style);
     }
 
+    function hookSkipVideo(v) {
+      var events;
+      var i;
+      if (!v || v.__viaTapHook) return;
+      v.__viaTapHook = true;
+      v.addEventListener("seeked", onSeeked);
+      events = ["seeking", "waiting", "canplay", "canplaythrough", "playing", "progress", "loadeddata"];
+      for (i = 0; i < events.length; i++) v.addEventListener(events[i], onSkipMedia);
+    }
+
     function tick() {
       var v = mainVideo();
       if (!v) return;
       ensureStyle();
-      if (!v.__viaTapHook) {
-        v.__viaTapHook = true;
-        v.addEventListener("seeked", onSeeked);
-      }
+      hookSkipVideo(v);
       ensureBar();
+      maybeStartSkipHold();
     }
 
     document.addEventListener(
