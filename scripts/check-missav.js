@@ -261,7 +261,7 @@ function checkSources() {
   const bundledMeta = metadata(bundled);
   const version = (meta.match(/@version\s+(\S+)/) || [])[1];
 
-  assert(version === "1.18.9", "unexpected version " + version);
+  assert(version === "1.19.0", "unexpected version " + version);
   assert(via.indexOf("openBlankTab") !== -1, "BTSOW open should reserve a tab synchronously");
   assert(via.indexOf("BTSOW 搜索后端暂时不可用") !== -1, "BTSOW fallback should explain backend outage");
   assert(cold.indexOf("search?key=") !== -1 && cold.indexOf("&ap=1") !== -1, "BTSOW library should build so2 query search URL");
@@ -273,7 +273,7 @@ function checkSources() {
   assert(readme.indexOf("**" + version + "**") !== -1, "README version should match @version");
   assert(readme.indexOf("延迟最低") === -1, "README should describe ordered NAS failover");
   assert(readme.indexOf("可以复制磁力") === -1, "README should not advertise the removed copy button");
-  ["tellme.pw", "btsow.icu", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "10.10.10.10", "10.144.0.1"].forEach(function (host) {
+  ["tellme.pw", "btsow.icu", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "sukebei.nyaa.si", "nyaa.si", "10.10.10.10", "10.144.0.1"].forEach(function (host) {
     assert(meta.indexOf("@connect      " + host) !== -1, "missing @connect " + host);
   });
   assert(meta.indexOf("@connect      *") !== -1, "missing @connect *");
@@ -290,6 +290,12 @@ function checkSources() {
     assert(via.indexOf(needle) === -1, "missav.js still contains inlined BTSOW/NAS logic: " + needle);
   });
   assert(via.indexOf("cold.searchUrl(code)") !== -1, "BTSOW button should call BtsowCold.searchUrl");
+  assert(via.indexOf("https://sukebei.nyaa.si/?page=rss&s=seeders&o=desc&q=") !== -1, "sukebei button should query the public RSS search");
+  assert(via.indexOf('label.textContent = "sukebei"') !== -1, "sukebei button label should stay sukebei");
+  assert(via.indexOf("btsow.nextElementSibling !== sukebei") !== -1, "sukebei button should sit immediately after BTSOW");
+  assert(via.indexOf("function parseSukebeiRss(") !== -1, "Via should parse Sukebei RSS");
+  assert(via.indexOf("magnet:?xt=urn:btih:") !== -1, "Sukebei items should become magnet links for NAS");
+  assert(via.indexOf('openMagnetSheet(items, "Sukebei")') !== -1, "sukebei should reuse the magnet sheet");
   assert(via.indexOf("cold.invalidateOrigin(origin)") !== -1, "a failed origin should call invalidateOrigin");
   assert(via.indexOf("new window.NasXunleiButton(") !== -1, "magnet NAS button should use NasXunleiButton");
   assert(via.indexOf("NasXunleiButton.openSettings") !== -1, "NAS settings should use the shared dialog");
@@ -700,8 +706,58 @@ async function checkNasFailover() {
   }), "the second default address should be the one that accepts the task");
 }
 
+function sukebeiApi(source) {
+  const names = ["decodeXml", "xmlTag", "sukebeiDate", "sukebeiMagnet", "parseSukebeiRss"];
+  const body = names.map(function (name) { return extractFunction(source, name); }).join("\n");
+  return vm.runInNewContext(
+    "(function () {\n" + body + "\nreturn { parseSukebeiRss: parseSukebeiRss, sukebeiMagnet: sukebeiMagnet };\n})()",
+    {},
+    { timeout: 1000 }
+  );
+}
+
+function checkSukebeiRss() {
+  const xml = [
+    "<rss><channel>",
+    "<item>",
+    "<title>[中文字幕] SSIS-001 Demo &amp; More</title>",
+    "<link>https://sukebei.nyaa.si/download/1.torrent</link>",
+    "<pubDate>Tue, 28 Oct 2025 20:19:51 -0000</pubDate>",
+    "<nyaa:seeders>12</nyaa:seeders>",
+    "<nyaa:leechers>3</nyaa:leechers>",
+    "<nyaa:infoHash>30291c52bb72d46affc1574ec01a4e16fc28a292</nyaa:infoHash>",
+    "<nyaa:size>2.0 GiB</nyaa:size>",
+    "<nyaa:trusted>Yes</nyaa:trusted>",
+    "<nyaa:remake>No</nyaa:remake>",
+    "</item>",
+    "<item>",
+    "<title>skip-me</title>",
+    "<nyaa:infoHash>not-a-hash</nyaa:infoHash>",
+    "</item>",
+    "</channel></rss>"
+  ].join("");
+  [read("missav.js"), read("missav-pc.user.js")].forEach(function (source) {
+    const api = sukebeiApi(source);
+    const items = api.parseSukebeiRss(xml);
+    assert(items.length === 1, "Sukebei RSS should keep items with a 40-char infoHash, got " + items.length);
+    assert(items[0].name === "[中文字幕] SSIS-001 Demo & More", "Sukebei title should decode XML entities, got " + items[0].name);
+    assert(items[0].size === "2.0 GiB", "Sukebei size should come from nyaa:size");
+    assert(items[0].seeders === "12" && items[0].leechers === "3", "Sukebei seeders and leechers should be kept");
+    assert(items[0].date === "2025-10-28", "Sukebei date should use the RSS pubDate, got " + items[0].date);
+    assert(items[0].tags.indexOf("trusted") !== -1, "trusted torrents should keep a tag");
+    assert(items[0].href.indexOf("magnet:?xt=urn:btih:30291c52bb72d46affc1574ec01a4e16fc28a292") === 0, "Sukebei magnet should use the infoHash");
+    assert(items[0].href.indexOf("&dn=") !== -1, "Sukebei magnet should include the display name");
+    assert(api.parseSukebeiRss("<html>no rss</html>").length === 0, "non-RSS responses should parse as empty");
+  });
+  const pc = read("missav-pc.user.js");
+  assert(pc.indexOf("@version      1.2.0") !== -1, "PC userscript version should be 1.2.0");
+  assert(pc.indexOf("https://sukebei.nyaa.si/?page=rss&s=seeders&o=desc&q=") !== -1, "PC sukebei button should query the public RSS search");
+  assert(pc.indexOf('label.textContent = "sukebei"') !== -1, "PC sukebei button label should stay sukebei");
+}
+
 async function main() {
   checkSources();
+  checkSukebeiRss();
   checkUsesBtsowPage();
   await checkLibrarySearchUrl();
   await checkParallelProbe();
