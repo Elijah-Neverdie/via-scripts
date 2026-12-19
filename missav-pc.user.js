@@ -1,9 +1,9 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.1.9
-// @name:zh-CN   MissAV PC 辅助 1.1.9
+// @name         MissAV PC 辅助 1.2.0
+// @name:zh-CN   MissAV PC 辅助 1.2.0
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.1.9
-// @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
+// @version      1.2.0
+// @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）和 sukebei 搜索；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
@@ -48,6 +48,8 @@
 // @connect      bt2.btsow.me
 // @connect      so2.btsow.top
 // @connect      *.btsow.top
+// @connect      sukebei.nyaa.si
+// @connect      nyaa.si
 // @connect      10.10.10.10
 // @connect      10.144.0.1
 // @connect      *
@@ -61,11 +63,12 @@
 (function () {
   "use strict";
 
-  /* PC 版：MissAV 的 BTSOW / 磁力下载 / 右下角浮层广告屏蔽，以及 BTSOW 页面本身。
+  /* PC 版：MissAV 的 BTSOW / Sukebei / 磁力下载 / 右下角浮层广告屏蔽，以及 BTSOW 页面本身。
      不接管播放器，不拦截 window.open。 */
 
   var BTN_ATTR = "data-via-missav-extra";
   var BTN_ID = "via-missav-extra-btn";
+  var SUKEBEI_BTN_ID = "via-missav-sukebei-btn";
   var STYLE_ID = "via-missav-extra-style";
   var AD_STYLE_ID = "via-missav-pc-ad-style";
   var MAGNET_ID = "via-missav-magnets";
@@ -87,7 +90,7 @@
   }
 
   function isOurButton(el) {
-    return el && (el.id === BTN_ID || el.id === MAGNET_BTN_ID || el.getAttribute(BTN_ATTR) === "1");
+    return el && (el.id === BTN_ID || el.id === SUKEBEI_BTN_ID || el.id === MAGNET_BTN_ID || el.getAttribute(BTN_ATTR) === "1");
   }
 
   function isWatchPath() {
@@ -133,8 +136,8 @@
     style.id = STYLE_ID;
     style.textContent =
       "html.via-missav-lock,html.via-missav-lock body{overflow:hidden!important;}" +
-      "#" + BTN_ID + ",#" + MAGNET_BTN_ID + "{display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;}" +
-      "#" + BTN_ID + " svg,#" + MAGNET_BTN_ID + " svg{width:1.25rem;height:1.25rem;flex:none;}" +
+      "#" + BTN_ID + ",#" + SUKEBEI_BTN_ID + ",#" + MAGNET_BTN_ID + "{display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;}" +
+      "#" + BTN_ID + " svg,#" + SUKEBEI_BTN_ID + " svg,#" + MAGNET_BTN_ID + " svg{width:1.25rem;height:1.25rem;flex:none;}" +
       "#via-missav-toast{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);" +
       "z-index:2147483647;padding:.65rem 1rem;border-radius:12px;font-size:14px;line-height:1.45;white-space:pre-line;text-align:center;" +
       "background:rgba(46,52,64,.96);color:#eceff4;border:1px solid #4c566a;" +
@@ -1217,6 +1220,14 @@
 
   function openMagnets() {
     var items = sortMagnets(readMagnets());
+    if (!items.length) {
+      toast("这个视频没有磁力下载", true);
+      return;
+    }
+    openMagnetSheet(items, "磁力下载");
+  }
+
+  function openMagnetSheet(items, heading) {
     var wrap;
     var sheet;
     var head;
@@ -1226,10 +1237,7 @@
     var title;
     var back;
     var i;
-    if (!items.length) {
-      toast("这个视频没有磁力下载", true);
-      return;
-    }
+    heading = heading || "磁力下载";
     ensureStyles();
     wrap = document.getElementById(MAGNET_ID);
     if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
@@ -1237,7 +1245,7 @@
     wrap.id = MAGNET_ID;
     wrap.setAttribute("role", "dialog");
     wrap.setAttribute("aria-modal", "true");
-    wrap.setAttribute("aria-label", "磁力下载");
+    wrap.setAttribute("aria-label", heading);
     back = document.createElement("div");
     back.className = "via-m-back";
     back.addEventListener("click", function (event) {
@@ -1250,7 +1258,7 @@
     head = document.createElement("div");
     head.className = "via-m-head";
     title = document.createElement("span");
-    title.textContent = "磁力下载";
+    title.textContent = heading;
     actions = document.createElement("div");
     actions.className = "via-m-actions";
     setup = document.createElement("button");
@@ -1293,18 +1301,21 @@
     var parts = [];
     var i;
     var tag;
+    var tags = item.tags || [];
     row.className = "via-m-item";
     info.className = "via-m-info";
     name.className = "via-m-name";
     name.appendChild(document.createTextNode(item.name));
-    for (i = 0; i < item.tags.length; i++) {
+    for (i = 0; i < tags.length; i++) {
       tag = document.createElement("span");
       tag.className = "via-m-tag";
-      tag.textContent = item.tags[i];
+      tag.textContent = tags[i];
       name.appendChild(tag);
     }
     meta.className = "via-m-meta";
     if (item.size) parts.push(item.size);
+    if (item.seeders != null && item.seeders !== "") parts.push("S " + item.seeders);
+    if (item.leechers != null && item.leechers !== "") parts.push("L " + item.leechers);
     if (item.date) parts.push(item.date);
     meta.textContent = parts.join("  ·  ");
     info.appendChild(name);
@@ -1312,6 +1323,119 @@
     row.appendChild(info);
     row.appendChild(nasButton(item.href));
     return row;
+  }
+
+  var SUKEBEI_RSS = "https://sukebei.nyaa.si/?page=rss&s=seeders&o=desc&q=";
+
+  function decodeXml(text) {
+    return String(text || "")
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(Number(n)); })
+      .replace(/&#x([0-9a-f]+);/gi, function (_, n) { return String.fromCharCode(parseInt(n, 16)); })
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function xmlTag(block, tag) {
+    var re = new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i");
+    var matched = re.exec(block);
+    return matched ? decodeXml(matched[1]) : "";
+  }
+
+  function sukebeiDate(pubDate) {
+    var d = new Date(pubDate);
+    var month;
+    var day;
+    if (isNaN(d.getTime())) return "";
+    month = d.getUTCMonth() + 1;
+    day = d.getUTCDate();
+    return d.getUTCFullYear() + "-" + (month < 10 ? "0" : "") + month + "-" + (day < 10 ? "0" : "") + day;
+  }
+
+  function sukebeiMagnet(hash, title) {
+    hash = String(hash || "").replace(/[^0-9a-f]/gi, "").toLowerCase();
+    if (hash.length !== 40) return "";
+    return "magnet:?xt=urn:btih:" + hash + "&dn=" + encodeURIComponent(title || hash);
+  }
+
+  function parseSukebeiRss(xml) {
+    var text = String(xml || "");
+    var blocks = text.split(/<item[\s>]/i);
+    var list = [];
+    var seen = {};
+    var i;
+    var block;
+    var title;
+    var hash;
+    var href;
+    var tags;
+    if (blocks.length < 2) return list;
+    for (i = 1; i < blocks.length; i++) {
+      block = blocks[i];
+      title = xmlTag(block, "title");
+      hash = xmlTag(block, "nyaa:infoHash");
+      href = sukebeiMagnet(hash, title);
+      if (!href || seen[href]) continue;
+      seen[href] = 1;
+      tags = [];
+      if (/^yes$/i.test(xmlTag(block, "nyaa:trusted"))) tags.push("trusted");
+      if (/^yes$/i.test(xmlTag(block, "nyaa:remake"))) tags.push("remake");
+      list.push({
+        href: href,
+        name: title || href.slice(0, 60),
+        tags: tags,
+        size: xmlTag(block, "nyaa:size"),
+        date: sukebeiDate(xmlTag(block, "pubDate")),
+        seeders: xmlTag(block, "nyaa:seeders"),
+        leechers: xmlTag(block, "nyaa:leechers")
+      });
+    }
+    return list;
+  }
+
+  function fetchSukebeiRss(code) {
+    return btsowHttpGet(SUKEBEI_RSS + encodeURIComponent(String(code || "").replace(/^\s+|\s+$/g, "")), 12000).then(
+      function (response) {
+        var status = Number(response && response.status) || 0;
+        var text = (response && response.text) || "";
+        if (status >= 200 && status < 300 && text) return text;
+        throw new Error(status ? "Sukebei 返回 " + status : "Sukebei 请求失败");
+      },
+      function (err) {
+        var msg = (err && err.message) || "";
+        if (msg === "timeout") throw new Error("Sukebei 请求超时");
+        if (msg === "network") throw new Error("Sukebei 请求失败");
+        throw err;
+      }
+    );
+  }
+
+  function openSukebeiSearch(code, done) {
+    function finish() {
+      if (typeof done === "function") done();
+    }
+    toast("正在查找 Sukebei…", false, 8000);
+    fetchSukebeiRss(code).then(
+      function (xml) {
+        var items = sortMagnets(parseSukebeiRss(xml));
+        if (!items.length) {
+          toast("Sukebei 没有找到 " + code, true);
+          finish();
+          return;
+        }
+        openMagnetSheet(items, "Sukebei");
+        finish();
+      },
+      function (err) {
+        toast((err && err.message) || "Sukebei 搜索失败", true, 4000);
+        finish();
+      }
+    );
   }
 
   function magnetEntry(node) {
@@ -1437,12 +1561,52 @@
     return btn;
   }
 
+  function createSukebeiButton(shareBtn) {
+    var btn = document.createElement("button");
+    var icon = searchIcon();
+    var shareSvg = shareBtn.querySelector("svg");
+    var shareSpan = shareBtn.querySelector("span");
+    var label = document.createElement("span");
+    btn.type = "button";
+    btn.id = SUKEBEI_BTN_ID;
+    btn.setAttribute(BTN_ATTR, "1");
+    btn.className = shareBtn.className || "";
+    btn.setAttribute("aria-label", "在 Sukebei 搜索番号");
+    if (shareSvg && shareSvg.getAttribute("class")) icon.setAttribute("class", shareSvg.getAttribute("class"));
+    btn.appendChild(icon);
+    if (shareSpan && shareSpan.className) label.className = shareSpan.className;
+    label.textContent = "sukebei";
+    btn.appendChild(label);
+    if (!parentGap(shareBtn)) btn.style.marginLeft = "8px";
+    btn.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      var data = payload();
+      if (!data.code) {
+        toast("没有找到番号", true);
+        return;
+      }
+      if (btn.getAttribute("data-busy") === "1") return;
+      btn.setAttribute("data-busy", "1");
+      openSukebeiSearch(data.code, function () {
+        btn.removeAttribute("data-busy");
+      });
+    });
+    return btn;
+  }
+
   function insertCopyButton() {
-    if (document.getElementById(BTN_ID)) return true;
     var shareBtn = findShareButton();
-    if (!shareBtn || !shareBtn.parentNode) return false;
+    var btsow = document.getElementById(BTN_ID);
+    var sukebei = document.getElementById(SUKEBEI_BTN_ID);
+    if (!shareBtn || !shareBtn.parentNode) return !!(btsow && sukebei);
     ensureStyles();
-    shareBtn.insertAdjacentElement("afterend", createButton(shareBtn));
+    if (!btsow) {
+      btsow = createButton(shareBtn);
+      shareBtn.insertAdjacentElement("afterend", btsow);
+    }
+    if (!sukebei) sukebei = createSukebeiButton(shareBtn);
+    if (btsow.nextElementSibling !== sukebei) btsow.insertAdjacentElement("afterend", sukebei);
     return true;
   }
 
@@ -2915,7 +3079,7 @@ html.btsow-cold .via-nasxl-btn:hover:not(:disabled) {
     }
     if (el.id === "player" || el.tagName === "H1" || el.tagName === "VIDEO") return true;
     if (holdsMainPlayer(el)) return true;
-    if (el.closest && el.closest("#" + MAGNET_ID + ", #via-nasxl-dialog, #" + BTN_ID + ", #" + MAGNET_BTN_ID)) {
+    if (el.closest && el.closest("#" + MAGNET_ID + ", #via-nasxl-dialog, #" + BTN_ID + ", #" + SUKEBEI_BTN_ID + ", #" + MAGNET_BTN_ID)) {
       return true;
     }
     return false;
