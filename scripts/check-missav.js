@@ -261,7 +261,7 @@ function checkSources() {
   const bundledMeta = metadata(bundled);
   const version = (meta.match(/@version\s+(\S+)/) || [])[1];
 
-  assert(version === "1.19.0", "unexpected version " + version);
+  assert(version === "1.20.0", "unexpected version " + version);
   assert(via.indexOf("openBlankTab") !== -1, "BTSOW open should reserve a tab synchronously");
   assert(via.indexOf("BTSOW 搜索后端暂时不可用") !== -1, "BTSOW fallback should explain backend outage");
   assert(cold.indexOf("search?key=") !== -1 && cold.indexOf("&ap=1") !== -1, "BTSOW library should build so2 query search URL");
@@ -329,7 +329,15 @@ function checkSources() {
   assert(via.indexOf("btsow\\.(lat|com|live|yachts|me|top)") !== -1, "fallback host test should include Classic btsow.me/top hosts");
   assert(via.indexOf("object-fit:cover") !== -1, "fullscreen crop should use object-fit cover");
   assert(via.indexOf("function holdSkipBar()") !== -1, "skip bar should hold after a click");
-  assert(via.slice(via.indexOf("function holdSkipBar()"), via.indexOf("function holdSkipBar()") + 500).indexOf("2000") !== -1, "skip bar hold should last 2 seconds");
+  assert(via.indexOf("function skipMediaReady(") !== -1, "skip bar should wait until the seeked position is buffered");
+  assert(via.indexOf("function maybeStartSkipHold()") !== -1, "skip bar countdown should start only after the media is ready");
+  assert(via.indexOf('addEventListener("canplay"') !== -1 || via.indexOf('"canplay"') !== -1, "skip bar should listen for canplay after a seek");
+  assert(via.indexOf("readyState") !== -1 && via.indexOf("HAVE_FUTURE_DATA") !== -1, "skip ready check should require canplay-level readyState");
+  assert(via.indexOf("#via-skip-bar{position:absolute;left:0;right:0;top:50%") !== -1, "skip bar should sit at the vertical center of the video");
+  assert(via.indexOf("bottom:56px") === -1, "skip bar should no longer sit above the bottom control bar");
+  assert(via.indexOf("function layoutSkipBar(") !== -1, "skip bar should inset itself away from side controls");
+  assert(via.slice(via.indexOf("function startSkipHoldCountdown()"), via.indexOf("function startSkipHoldCountdown()") + 500).indexOf("2000") !== -1, "skip bar hold should last 2 seconds");
+  assert(via.slice(via.indexOf("function holdSkipBar()"), via.indexOf("function holdSkipBar()") + 700).indexOf("2000") === -1, "clicking a skip button must not start the 2 second hold immediately");
   assert(readme.indexOf("scripts/vendor-bts-libs.sh") !== -1, "README should document how to refresh the libraries");
   assert(readme.indexOf("node scripts/bundle-missav.js") !== -1, "README should document the bundle command");
 }
@@ -753,10 +761,38 @@ function checkSukebeiRss() {
   assert(pc.indexOf("@version      1.2.0") !== -1, "PC userscript version should be 1.2.0");
   assert(pc.indexOf("https://sukebei.nyaa.si/?page=rss&s=seeders&o=desc&q=") !== -1, "PC sukebei button should query the public RSS search");
   assert(pc.indexOf('label.textContent = "sukebei"') !== -1, "PC sukebei button label should stay sukebei");
+  assert(pc.indexOf("via-skip-bar") === -1, "PC userscript should stay without the Via skip bar");
+  assert(pc.indexOf("holdSkipBar") === -1, "PC userscript should stay without the skip-bar hold timer");
+}
+
+function checkSkipMediaReady() {
+  const source = read("missav.js");
+  const ready = vm.runInNewContext("(" + extractFunction(source, "skipMediaReady") + ")", {}, { timeout: 1000 });
+  function video(opts) {
+    return {
+      seeking: !!opts.seeking,
+      readyState: opts.readyState,
+      currentTime: opts.currentTime,
+      duration: opts.duration,
+      ended: !!opts.ended,
+      buffered: {
+        length: opts.ranges.length,
+        start: function (i) { return opts.ranges[i][0]; },
+        end: function (i) { return opts.ranges[i][1]; }
+      }
+    };
+  }
+  assert(ready(video({ seeking: true, readyState: 4, currentTime: 10, duration: 100, ranges: [[0, 20]] })) === false, "seeking video is not ready");
+  assert(ready(video({ seeking: false, readyState: 2, currentTime: 10, duration: 100, ranges: [[8, 20]] })) === false, "HAVE_CURRENT_DATA is not enough to start the hold");
+  assert(ready(video({ seeking: false, readyState: 3, currentTime: 10, duration: 100, ranges: [[0, 4]] })) === false, "current time outside buffered ranges is not ready");
+  assert(ready(video({ seeking: false, readyState: 3, currentTime: 10, duration: 100, ranges: [[9.9, 10.05]] })) === false, "a buffered current frame without lookahead is still buffering");
+  assert(ready(video({ seeking: false, readyState: 3, currentTime: 10, duration: 100, ranges: [[9.5, 12]] })) === true, "canplay-level readyState plus buffered lookahead should start the hold");
+  assert(ready(video({ seeking: false, readyState: 4, currentTime: 99.8, duration: 100, ranges: [[99.6, 100]] })) === true, "the end of the video can be ready without extra lookahead");
 }
 
 async function main() {
   checkSources();
+  checkSkipMediaReady();
   checkSukebeiRss();
   checkUsesBtsowPage();
   await checkLibrarySearchUrl();
