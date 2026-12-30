@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         MissAV Via 辅助
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.20.0
-// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和 5m/3m/1m 快进快退按钮（垂直居中，避开两侧控件；跳转缓冲完成后再停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；“sukebei”按钮列出 Sukebei 磁力并可下载到 NAS 迅雷；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
+// @version      1.21.0
+// @description  使用网站自己的视频控件，并叠加左中右三分区双击（快退/播放暂停/快进）和左右两侧各两行共 6 个 5m/3m/1m 快进快退按钮（垂直居中，避开两侧控件；跳转缓冲完成后再停留 2 秒；全屏时画面按比例裁切铺满）；“BTSOW”按钮打开当前可用的官方搜索站；“sukebei”按钮列出 Sukebei 磁力，点击条目名称可复制下载链接，并可下载到 NAS 迅雷；磁力列表用共享的 NAS 迅雷按钮下载，并屏蔽悬浮广告。BTSOW 页面直接启动共享的性冷淡排版
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.user.js
@@ -26,6 +26,8 @@
 // @match        *://*.btsow.live/*
 // @match        *://btsow.yachts/*
 // @match        *://*.btsow.yachts/*
+// @match        *://btsow.garden/*
+// @match        *://*.btsow.garden/*
 // @match        *://bt1.btsow.me/*
 // @match        *://*.bt1.btsow.me/*
 // @match        *://bt2.btsow.me/*
@@ -41,6 +43,8 @@
 // @connect      btsow.com
 // @connect      btsow.live
 // @connect      btsow.yachts
+// @connect      btsow.garden
+// @connect      *.btsow.garden
 // @connect      btsow.icu
 // @connect      bt1.btsow.me
 // @connect      bt2.btsow.me
@@ -3231,19 +3235,39 @@
     return false;
   }
 
+  function shareIsVisible(el) {
+    var style;
+    var rects;
+    if (!el) return false;
+    if (el.hidden) return false;
+    try {
+      style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    } catch (e) {
+      style = null;
+    }
+    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+    rects = el.getClientRects ? el.getClientRects() : null;
+    if (rects && !rects.length) return false;
+    return true;
+  }
+
   function findShareButton() {
     var nodes = document.querySelectorAll('button, a, [role="button"]');
     var i;
     var el;
+    var firstTextShare = null;
     var firstIconShare = null;
     for (i = 0; i < nodes.length; i++) {
       el = nodes[i];
-      if (looksLikeShare(el)) {
-        if (compactText(el).length) return el;
-        if (!firstIconShare) firstIconShare = el;
+      if (!looksLikeShare(el)) continue;
+      if (compactText(el).length) {
+        if (shareIsVisible(el)) return el;
+        if (!firstTextShare) firstTextShare = el;
+      } else if (!firstIconShare) {
+        firstIconShare = el;
       }
     }
-    return firstIconShare;
+    return firstTextShare || firstIconShare;
   }
 
   function looksLikeShare(el) {
@@ -3266,10 +3290,11 @@
 
     var clickHint =
       (el.getAttribute("@click") || "") +
+      (el.getAttribute("@click.prevent") || "") +
       (el.getAttribute("x-on:click") || "") +
       (el.getAttribute("x-on:click.prevent") || "") +
       (el.getAttribute("wire:click") || "");
-    if (/share/i.test(clickHint) && /modal|open|true|show/i.test(clickHint)) {
+    if (/share/i.test(clickHint) && /modal|open|true|show|togglepanel/i.test(clickHint)) {
       return true;
     }
 
@@ -3895,7 +3920,7 @@
       BTN_ID +
       ",#" +
       SUKEBEI_BTN_ID +
-      "{display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;}" +
+      "{display:inline-flex!important;align-items:center;gap:.4rem;cursor:pointer;visibility:visible!important;}" +
       "#" +
       BTN_ID +
       " svg,#" +
@@ -3927,6 +3952,8 @@
       "#nasxl-nas-dialog{z-index:2147483600;}" +
       "body>.nasxl-toast{z-index:2147483600;}" +
       "#via-missav-magnets .via-m-name{display:block;font-size:14px;color:#ebcb8b;word-break:break-all;}" +
+      "#via-missav-magnets .via-m-name-copy{cursor:pointer;}" +
+      "#via-missav-magnets .via-m-name-copy:hover{text-decoration:underline;}" +
       "#via-missav-magnets .via-m-tag{display:inline-block;margin-left:.5em;padding:0 .45em;border-radius:4px;" +
       "font-size:12px;color:#fff;background:#bf616a;vertical-align:baseline;}" +
       "#via-missav-magnets .via-m-meta{display:block;margin-top:.15rem;font-size:12px;color:rgba(236,239,244,.6);}" +
@@ -4308,7 +4335,7 @@
     head.appendChild(setup);
     sheet.appendChild(head);
     for (i = 0; i < items.length; i++) {
-      sheet.appendChild(magnetItem(items[i]));
+      sheet.appendChild(magnetItem(items[i], heading === "Sukebei"));
     }
     wrap.appendChild(back);
     wrap.appendChild(sheet);
@@ -4316,7 +4343,7 @@
     wrap.classList.add("via-open");
   }
 
-  function magnetItem(item) {
+  function magnetItem(item, copyName) {
     var row = document.createElement("div");
     var info = document.createElement("div");
     var name = document.createElement("span");
@@ -4334,6 +4361,17 @@
       tag.className = "via-m-tag";
       tag.textContent = tags[i];
       name.appendChild(tag);
+    }
+    if (copyName && item.href) {
+      name.className += " via-m-name-copy";
+      name.setAttribute("role", "button");
+      name.setAttribute("title", "点击复制下载链接");
+      name.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (copyText(item.href)) toast("已复制");
+        else toast("复制失败", true);
+      });
     }
     meta.className = "via-m-meta";
     if (item.size) parts.push(item.size);
@@ -4934,7 +4972,7 @@
   /* ================= 播放器叠加：双击三分区 + 5m/3m/1m 快进快退 =================
    * 不接管网站的播放器和控制条，只在其容器里叠加：
    * 左 1/3 双击快退 15 秒，中 1/3 双击播放/暂停，右 1/3 双击快进 15 秒；
-   * 画面垂直中央左右两侧各有一组 5m / 3m / 1m 快退快进按钮，平时跟着控制条隐藏。
+   * 画面垂直中央左右两侧各有两行共 6 个按钮：上行 5m / 3m / 1m 快退，下行 1m / 3m / 5m 快进，平时跟着控制条隐藏。
    * 按钮会避开左右两侧的倍速、锁定和圆形控件；点过这些按钮后，等跳转位置缓冲完成再停留 2 秒，期间再点就重新等待，之后恢复成和控制条一起隐藏。
    * 全屏时视频铺满画面，用 object-fit:cover 裁掉黑边且不拉伸；退出全屏后选择器失效，恢复原来的适应。
    * 覆盖 Plyr 的 .plyr--fullscreen-active / .plyr--fullscreen-fallback，以及 Fullscreen API 和 webkit 全屏。
@@ -4955,7 +4993,8 @@
     "padding:0 8px;pointer-events:none;color:#fff;transition:opacity .25s ease;}" +
     ".plyr--hide-controls #via-skip-bar{opacity:0;visibility:hidden;}" +
     ".plyr--hide-controls #via-skip-bar.via-skip-hold{opacity:1;visibility:visible;}" +
-    "#via-skip-bar .via-skip-group{display:flex;gap:2px;pointer-events:auto;}" +
+    "#via-skip-bar .via-skip-group{display:flex;flex-direction:column;gap:2px;pointer-events:auto;}" +
+    "#via-skip-bar .via-skip-row{display:flex;gap:2px;}" +
     "#via-skip-bar button{appearance:none;-webkit-appearance:none;background:transparent;border:0;color:inherit;padding:6px 8px;margin:0;" +
     "border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:40px;line-height:1;}" +
     "#via-skip-bar button svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8));}" +
@@ -5376,11 +5415,21 @@
         });
         group.appendChild(btn);
       }
+      function fill(group) {
+        var rewind = document.createElement("div");
+        var forward = document.createElement("div");
+        rewind.className = "via-skip-row";
+        forward.className = "via-skip-row";
+        for (i = 0; i < SKIPS.length; i++) add(rewind, SKIPS[i], -1);
+        for (i = SKIPS.length - 1; i >= 0; i--) add(forward, SKIPS[i], 1);
+        group.appendChild(rewind);
+        group.appendChild(forward);
+      }
       bar.id = "via-skip-bar";
       left.className = "via-skip-group";
       right.className = "via-skip-group";
-      for (i = 0; i < SKIPS.length; i++) add(left, SKIPS[i], -1);
-      for (i = SKIPS.length - 1; i >= 0; i--) add(right, SKIPS[i], 1);
+      fill(left);
+      fill(right);
       bar.appendChild(left);
       bar.appendChild(right);
       return bar;
@@ -5655,7 +5704,7 @@
       host = "";
     }
     if (window.BtsowCold && typeof window.BtsowCold.isHost === "function") return window.BtsowCold.isHost(host);
-    return /(^|\.)btsow\.(lat|com|live|yachts|me|top)$/i.test(host);
+    return /(^|\.)btsow\.(garden|lat|com|live|yachts|me|top)$/i.test(host);
   }
 
   if (usesBtsowPage()) {

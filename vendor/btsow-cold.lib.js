@@ -5,6 +5,8 @@
  *
  *   // @require  https://raw.githubusercontent.com/Elijah-Neverdie/bts_web_tool/main/lib/btsow-cold.lib.js
  *   // @require  https://raw.githubusercontent.com/Elijah-Neverdie/bts_web_tool/main/lib/nas-xunlei-button.lib.js
+ *   // @match    *://btsow.garden/*
+ *   // @match    *://*.btsow.garden/*
  *   // @match    *://btsow.yachts/*
  *   // @match    *://*.btsow.yachts/*
  *   // @match    *://btsow.lat/*
@@ -24,6 +26,8 @@
  *   // @match    *://btsow.top/*
  *   // @connect  tellme.pw
  *   // @connect  btsow.icu
+ *   // @connect  btsow.garden
+ *   // @connect  *.btsow.garden
  *   // @connect  btsow.yachts
  *   // @connect  *.btsow.yachts
  *   // @connect  btsow.lat
@@ -40,14 +44,14 @@
  *   // 再加上 nas-xunlei-button.lib.js 头部列出的 NAS 授权。
  *
  * 两套官方 UI：
- *   1) SPA（Quasar）：btsow.yachts / lat / com / live 等，页面有 bts.min.js，
+ *   1) SPA（Quasar）：btsow.garden / yachts / lat / com / live 等，页面有 bts.min.js，
  *      搜索行是 .data-row，详情是 /magnet/detail/{hash} + textarea.magnet-link。
  *   2) Classic（Bootstrap）：bt1.btsow.me / bt2.btsow.me 只是 iframe 外壳，真正应用在
  *      so2.btsow.top（或同类 *.btsow.top）。搜索行是 .data-list > .row，详情是
  *      /magnet/detail/hash/{hash} + a#magnetOpen。打开外壳时会跳到 iframe 里的源站。
  *
  * 官方入口以 https://tellme.pw/btsow 的 .tm-links 为准，并同时参考 https://btsow.icu/。
- * 内置候选包含 SPA 四个域名，以及 bt1.btsow.me / bt2.btsow.me / so2.btsow.top。
+ * 内置候选包含 SPA 五个域名，以及 bt1.btsow.me / bt2.btsow.me / so2.btsow.top。
  * 可用搜索站必须自己返回 BTSOW 应用（SPA：bts.min.js；Classic：magnet/detail/hash 或
  * #magnetOpen / $APP_VIEW_URL）。外壳页和 tellme.pw / btsow.icu 不会被当成源站。
  *
@@ -80,10 +84,10 @@
 
   if (window.BtsowCold && window.startBtsow) return;
 
-  var VERSION = '2.4.6';
+  var VERSION = '2.4.7';
   var PORTAL_URLS = ['https://tellme.pw/btsow', 'https://btsow.icu/'];
   // SPA 候选 + Classic 外壳 / 真实源站。探测一开始就并行，不必先等防走失页。
-  var FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
+  var FALLBACK_HOSTS = ['btsow.garden', 'btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top'];
   var ORIGIN_KEY = 'btsow_origin';
   var HOSTS_KEY = 'btsow_official_hosts';
   var ORIGIN_LS = 'via-missav-btsow_origin';

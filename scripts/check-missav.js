@@ -239,6 +239,10 @@ function checkUsesBtsowPage() {
   assert(viaApi(source, hooks).usesBtsowPage() === true, "btsow.yachts subdomain should use the fallback host test");
   hooks.location = { hostname: "btsow.yachts" };
   assert(viaApi(source, hooks).usesBtsowPage() === true, "btsow.yachts should use the fallback host test");
+  hooks.location = { hostname: "btsow.garden" };
+  assert(viaApi(source, hooks).usesBtsowPage() === true, "btsow.garden should use the fallback host test");
+  hooks.location = { hostname: "www.btsow.garden" };
+  assert(viaApi(source, hooks).usesBtsowPage() === true, "btsow.garden subdomain should use the fallback host test");
   hooks.location = { hostname: "bt1.btsow.me" };
   assert(viaApi(source, hooks).usesBtsowPage() === true, "bt1.btsow.me should use the Classic host test");
   hooks.location = { hostname: "so2.btsow.top" };
@@ -261,7 +265,7 @@ function checkSources() {
   const bundledMeta = metadata(bundled);
   const version = (meta.match(/@version\s+(\S+)/) || [])[1];
 
-  assert(version === "1.20.0", "unexpected version " + version);
+  assert(version === "1.21.0", "unexpected version " + version);
   assert(via.indexOf("openBlankTab") !== -1, "BTSOW open should reserve a tab synchronously");
   assert(via.indexOf("BTSOW 搜索后端暂时不可用") !== -1, "BTSOW fallback should explain backend outage");
   assert(cold.indexOf("search?key=") !== -1 && cold.indexOf("&ap=1") !== -1, "BTSOW library should build so2 query search URL");
@@ -273,14 +277,14 @@ function checkSources() {
   assert(readme.indexOf("**" + version + "**") !== -1, "README version should match @version");
   assert(readme.indexOf("延迟最低") === -1, "README should describe ordered NAS failover");
   assert(readme.indexOf("可以复制磁力") === -1, "README should not advertise the removed copy button");
-  ["tellme.pw", "btsow.icu", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "sukebei.nyaa.si", "nyaa.si", "10.10.10.10", "10.144.0.1"].forEach(function (host) {
+  ["tellme.pw", "btsow.icu", "btsow.garden", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "sukebei.nyaa.si", "nyaa.si", "10.10.10.10", "10.144.0.1"].forEach(function (host) {
     assert(meta.indexOf("@connect      " + host) !== -1, "missing @connect " + host);
   });
   assert(meta.indexOf("@connect      *") !== -1, "missing @connect *");
   ["GM_xmlhttpRequest", "GM_getValue", "GM_setValue"].forEach(function (grant) {
     assert(meta.indexOf("@grant        " + grant) !== -1, "missing @grant " + grant);
   });
-  ["btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "missav.ai", "thisav.com"].forEach(function (host) {
+  ["btsow.garden", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "so2.btsow.top", "missav.ai", "thisav.com"].forEach(function (host) {
     assert(meta.indexOf("*://" + host + "/*") !== -1, "missing @match " + host);
     assert(meta.indexOf("*://*." + host + "/*") !== -1, "missing subdomain @match " + host);
   });
@@ -296,6 +300,10 @@ function checkSources() {
   assert(via.indexOf("function parseSukebeiRss(") !== -1, "Via should parse Sukebei RSS");
   assert(via.indexOf("magnet:?xt=urn:btih:") !== -1, "Sukebei items should become magnet links for NAS");
   assert(via.indexOf('openMagnetSheet(items, "Sukebei")') !== -1, "sukebei should reuse the magnet sheet");
+  assert(via.indexOf('heading === "Sukebei"') !== -1, "only the Sukebei sheet should copy a clicked item name");
+  assert(via.indexOf('toast("已复制")') !== -1, "clicking a Sukebei item name should confirm 已复制");
+  assert(via.indexOf("copyText(item.href)") !== -1, "Sukebei item name click should copy the magnet download link");
+  assert(via.indexOf("via-m-name-copy") !== -1, "Sukebei item names should be marked as copy targets");
   assert(via.indexOf("cold.invalidateOrigin(origin)") !== -1, "a failed origin should call invalidateOrigin");
   assert(via.indexOf("new window.NasXunleiButton(") !== -1, "magnet NAS button should use NasXunleiButton");
   assert(via.indexOf("NasXunleiButton.openSettings") !== -1, "NAS settings should use the shared dialog");
@@ -307,14 +315,14 @@ function checkSources() {
     assert(via.indexOf(needle) === -1, "missav.js should keep the new library behavior in vendor/: " + needle);
   });
   assert(nas.indexOf("var VERSION = '2.2.0';") !== -1, "NAS library should stay bts_web_tool 2.2.0");
-  assert(cold.indexOf("var VERSION = '2.4.6';") !== -1, "BTSOW library should be bts_web_tool 2.4.6");
-  assert(cold.indexOf("FALLBACK_HOSTS = ['btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top']") !== -1, "BTSOW library should probe SPA and Classic hosts");
+  assert(cold.indexOf("var VERSION = '2.4.7';") !== -1, "BTSOW library should be bts_web_tool 2.4.7");
+  assert(cold.indexOf("FALLBACK_HOSTS = ['btsow.garden', 'btsow.yachts', 'btsow.lat', 'btsow.com', 'btsow.live', 'bt1.btsow.me', 'bt2.btsow.me', 'so2.btsow.top']") !== -1, "BTSOW library should probe SPA and Classic hosts");
   assert(cold.indexOf("magnet/detail/hash/") !== -1, "BTSOW library should recognize Classic detail paths");
   assert(cold.indexOf("magnetOpen") !== -1, "BTSOW library should recognize Classic magnetOpen");
   assert(cold.indexOf("icon: true") !== -1, "search rows should mount an icon-only NAS button");
   assert(cold.indexOf("cold-copy") === -1, "search rows should not ship a copy button");
   assert(count(bundled, "var VERSION = '2.2.0';") === 1, "bundle should inline the 2.2.0 NAS library once");
-  assert(count(bundled, "var VERSION = '2.4.6';") === 1, "bundle should inline the 2.4.6 BTSOW library once");
+  assert(count(bundled, "var VERSION = '2.4.7';") === 1, "bundle should inline the 2.4.7 BTSOW library once");
   assert(count(bundled, "drive/v1/task") === count(nas, "drive/v1/task"), "bundle should contain the NAS library once");
   assert(count(bundled, "html.btsow-cold") === count(cold, "html.btsow-cold"), "bundle should contain the cold CSS once");
   const nasAt = bundled.indexOf("window.NasXunleiButton = NasXunleiButton");
@@ -323,10 +331,10 @@ function checkSources() {
   assert(nasAt > 0 && coldAt > nasAt && viaAt > coldAt, "bundle order should be NAS library, BTSOW library, then Via script");
   assert(bundled.indexOf("// ==UserScript==") === 0, "bundle must start with the userscript header");
   const sourcePin = read("vendor/SOURCE");
-  assert(sourcePin.indexOf("commit: 5ef52ad3adc04d303857fb736d89a99bc7dc56ff") !== -1, "vendor pin drifted");
+  assert(sourcePin.indexOf("commit: 9c671a75972e6c0ed92c37df307c888f9b0b71f1") !== -1, "vendor pin drifted");
   assert(sourcePin.indexOf("branch: main") !== -1, "vendored libraries should be pinned from bts_web_tool main");
   assert(sourcePin.indexOf("https://github.com/Elijah-Neverdie/bts_web_tool") !== -1, "vendor pin should name the upstream repo");
-  assert(via.indexOf("btsow\\.(lat|com|live|yachts|me|top)") !== -1, "fallback host test should include Classic btsow.me/top hosts");
+  assert(via.indexOf("btsow\\.(garden|lat|com|live|yachts|me|top)") !== -1, "fallback host test should include Classic btsow.me/top hosts");
   assert(via.indexOf("object-fit:cover") !== -1, "fullscreen crop should use object-fit cover");
   assert(via.indexOf("function holdSkipBar()") !== -1, "skip bar should hold after a click");
   assert(via.indexOf("function skipMediaReady(") !== -1, "skip bar should wait until the seeked position is buffered");
@@ -336,6 +344,10 @@ function checkSources() {
   assert(via.indexOf("#via-skip-bar{position:absolute;left:0;right:0;top:50%") !== -1, "skip bar should sit at the vertical center of the video");
   assert(via.indexOf("bottom:56px") === -1, "skip bar should no longer sit above the bottom control bar");
   assert(via.indexOf("function layoutSkipBar(") !== -1, "skip bar should inset itself away from side controls");
+  assert(via.indexOf('rewind.className = "via-skip-row"') !== -1, "each skip side should have a rewind row");
+  assert(via.indexOf('forward.className = "via-skip-row"') !== -1, "each skip side should have a forward row");
+  assert(via.indexOf("fill(left)") !== -1 && via.indexOf("fill(right)") !== -1, "left and right skip sides should both get the six-button layout");
+  assert(via.indexOf("#via-skip-bar .via-skip-group{display:flex;flex-direction:column;") !== -1, "skip groups should stack two rows");
   assert(via.slice(via.indexOf("function startSkipHoldCountdown()"), via.indexOf("function startSkipHoldCountdown()") + 500).indexOf("2000") !== -1, "skip bar hold should last 2 seconds");
   assert(via.slice(via.indexOf("function holdSkipBar()"), via.indexOf("function holdSkipBar()") + 700).indexOf("2000") === -1, "clicking a skip button must not start the 2 second hold immediately");
   assert(readme.indexOf("scripts/vendor-bts-libs.sh") !== -1, "README should document how to refresh the libraries");
@@ -560,6 +572,7 @@ async function checkParallelProbe() {
     return requests.filter(function (rec) { return rec.url.indexOf(host) !== -1; });
   }
   const pending = sandbox.BtsowCold.searchUrl("SSIS-001");
+  assert(hosted("https://btsow.garden/").length === 1, "probe should start btsow.garden immediately");
   assert(hosted("https://btsow.yachts/").length === 1, "probe should start btsow.yachts immediately");
   assert(hosted("https://btsow.lat/").length === 1, "probe should start btsow.lat immediately");
   assert(hosted("https://btsow.com/").length === 1, "probe should start btsow.com immediately");
@@ -567,6 +580,7 @@ async function checkParallelProbe() {
   assert(hosted("tellme.pw").length === 1, "tellme.pw should refresh in parallel and not block the race");
   hosted("https://btsow.com/")[0].release({ status: 200, responseText: appHtml(), finalUrl: "https://btsow.com/search/btsow" });
   assert(await pending === "https://btsow.com/search/SSIS-001", "the first confirmed search app should win");
+  assert(hosted("https://btsow.garden/")[0].aborted === true, "the garden probe should be aborted after another origin wins");
   assert(hosted("https://btsow.yachts/")[0].aborted === true, "the yachts probe should be aborted after another origin wins");
   assert(hosted("https://btsow.lat/")[0].aborted === true, "a later probe should be aborted after the first success");
   assert(hosted("https://btsow.live/")[0].aborted === true, "the remaining built-in probe should be aborted");
@@ -758,9 +772,23 @@ function checkSukebeiRss() {
     assert(api.parseSukebeiRss("<html>no rss</html>").length === 0, "non-RSS responses should parse as empty");
   });
   const pc = read("missav-pc.user.js");
-  assert(pc.indexOf("@version      1.2.0") !== -1, "PC userscript version should be 1.2.0");
+  const pcMeta = metadata(pc);
+  assert(pc.indexOf("@version      1.3.0") !== -1, "PC userscript version should be 1.3.0");
+  assert(pc.indexOf("MissAV PC 辅助 1.3.0") !== -1, "PC userscript name should show 1.3.0");
   assert(pc.indexOf("https://sukebei.nyaa.si/?page=rss&s=seeders&o=desc&q=") !== -1, "PC sukebei button should query the public RSS search");
   assert(pc.indexOf('label.textContent = "sukebei"') !== -1, "PC sukebei button label should stay sukebei");
+  assert(pc.indexOf("via-missav-sukebei-btn") !== -1, "PC userscript should keep the sukebei button id");
+  assert(pc.indexOf("btsow.nextElementSibling !== sukebei") !== -1, "PC sukebei button should sit immediately after BTSOW");
+  assert(pc.indexOf('openMagnetSheet(items, "Sukebei")') !== -1, "PC sukebei should reuse the magnet sheet");
+  assert(pc.indexOf('heading === "Sukebei"') !== -1, "PC should copy names only in the Sukebei sheet");
+  assert(pc.indexOf('toast("已复制")') !== -1, "PC Sukebei item name click should confirm 已复制");
+  assert(pc.indexOf("copyText(item.href)") !== -1, "PC Sukebei item name click should copy the magnet download link");
+  assert(pc.indexOf("Download To Nas") !== -1, "PC Sukebei list should keep Download To Nas");
+  ["btsow.garden", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live"].forEach(function (host) {
+    assert(pcMeta.indexOf("*://" + host + "/*") !== -1, "PC missing @match " + host);
+    assert(pcMeta.indexOf("@connect      " + host) !== -1, "PC missing @connect " + host);
+  });
+  assert(pc.indexOf('BTSOW_FALLBACK_HOSTS = ["btsow.garden", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "bt2.btsow.me", "so2.btsow.top"]') !== -1, "PC should probe garden with the other official hosts");
   assert(pc.indexOf("via-skip-bar") === -1, "PC userscript should stay without the Via skip bar");
   assert(pc.indexOf("holdSkipBar") === -1, "PC userscript should stay without the skip-bar hold timer");
 }
