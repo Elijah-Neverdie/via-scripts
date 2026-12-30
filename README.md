@@ -1,10 +1,10 @@
 # MissAV Via 辅助
 
-给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.20.0**。
+给 [Via](https://via-app.cn/) 用的 MissAV 用户脚本，当前版本 **1.21.0**。
 
-脚本不再接管网站的播放器：控制条、清晰度、下载图标、亮度音量和拖动进度全部使用网站和 Via 自带的功能（代码里保留旧的整套改造开关 `PLAYER_CONTROLS_ENABLED`，默认关闭）。在原生播放器之上只叠加两样东西：左中右三分区双击，以及 5m / 3m / 1m 快进快退按钮。磁力列表和 BTSOW 页面上的 NAS 迅雷按钮、性冷淡排版来自 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 的两个库，在发布时打进安装包，不再在本仓库里维护第二份。
+脚本不再接管网站的播放器：控制条、清晰度、下载图标、亮度音量和拖动进度全部使用网站和 Via 自带的功能（代码里保留旧的整套改造开关 `PLAYER_CONTROLS_ENABLED`，默认关闭）。在原生播放器之上只叠加两样东西：左中右三分区双击，以及左右两侧各两行共 6 个 5m / 3m / 1m 快进快退按钮。磁力列表和 BTSOW 页面上的 NAS 迅雷按钮、性冷淡排版来自 [bts_web_tool](https://github.com/Elijah-Neverdie/bts_web_tool) 的两个库，在发布时打进安装包，不再在本仓库里维护第二份。
 
-匹配 `missav.ai`、`missav.com`、`missav.ws`、`missav.live`、`thisav.com`，以及 BTSOW 官方域名：SPA 的 `btsow.yachts` / `lat` / `com` / `live`，Classic 的 `bt1.btsow.me` / `bt2.btsow.me` / `so2.btsow.top`（及 `*.btsow.me`、`*.btsow.top`）。官方入口以 [tellme.pw/btsow](https://tellme.pw/btsow) 为准，并同时参考 [btsow.icu](https://btsow.icu/)。
+匹配 `missav.ai`、`missav.com`、`missav.ws`、`missav.live`、`thisav.com`，以及 BTSOW 官方域名：SPA 的 `btsow.garden` / `yachts` / `lat` / `com` / `live`，Classic 的 `bt1.btsow.me` / `bt2.btsow.me` / `so2.btsow.top`（及 `*.btsow.me`、`*.btsow.top`）。官方入口以 [tellme.pw/btsow](https://tellme.pw/btsow) 为准，并同时参考 [btsow.icu](https://btsow.icu/)。
 
 安装或更新地址：
 
@@ -18,7 +18,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav.u
 
 https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
 
-源文件是仓库根目录的 `missav-pc.user.js`，当前版本 **1.2.0**（油猴里显示为「MissAV PC 辅助 1.2.0」）。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、Sukebei 磁力列表与 NAS 迅雷、右下角悬浮广告屏蔽，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。当前 so2 搜索地址为 `https://so2.btsow.top/search?key=番号&ap=1`；打开 bt1 时番号放在 `#q=`，避免外壳把查询串拼成空白的 `so2/?q=`。
+源文件是仓库根目录的 `missav-pc.user.js`，当前版本 **1.3.0**（油猴里显示为「MissAV PC 辅助 1.3.0」）。功能覆盖 MissAV 页的 BTSOW 搜索（自动探测当前可用官方域名）、Sukebei 磁力列表（点击条目名称复制下载链接）与 NAS 迅雷、右下角悬浮广告屏蔽，以及 BTSOW 页的性冷淡排版 / 复制磁力 / Download To Nas。当前 so2 搜索地址为 `https://so2.btsow.top/search?key=番号&ap=1`；打开 bt1 时番号放在 `#q=`，避免外壳把查询串拼成空白的 `so2/?q=`。
 
 ### 用 Violentmonkey 从 GitHub 安装（不要 Local）
 
@@ -35,7 +35,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-p
 
 - 双击画面左侧三分之一后退 15 秒，中间三分之一播放或暂停，右侧三分之一前进 15 秒；画面对应位置显示 `-15s`、`+15s` 或播放/暂停图标。连续双击同一侧会累加（`-30s`、`+30s`……）。
 - 单击不受影响：脚本只多等约 0.3 秒确认没有第二下，然后把原来的单击交给网站，所以单击呼出或隐藏原生控制条的行为不变。点击控制条本身不会被拦截。
-- 画面垂直中央左右各一组按钮：左边 5m、3m、1m 快退，右边 1m、3m、5m 快进，平时跟着控制条一起显示和隐藏。按钮会避开左右两侧的倍速、锁定和圆形控件，中间留出空隙；全屏或横屏时若页面里量不到这些控件，仍按常见尺寸向内让出位置。点过其中任一按钮后，要等这次跳转的画面缓冲完成（`seeked` 之后 `readyState` 至少到可播放，且当前时间落在已缓冲区间）才开始停留 2 秒；缓冲期间按钮保持显示，这两秒里或缓冲期间再点一次就重新等待。2 秒结束后，按钮恢复成和控制条一起隐藏。
+- 画面垂直中央左右两侧各有两行共 6 个按钮，左右内容相同：上行 5m、3m、1m 快退，下行 1m、3m、5m 快进，方便单手操作。按钮平时跟着控制条一起显示和隐藏，会避开左右两侧的倍速、锁定和圆形控件，中间留出空隙；全屏或横屏时若页面里量不到这些控件，仍按常见尺寸向内让出位置。点过其中任一按钮后，要等这次跳转的画面缓冲完成（`seeked` 之后 `readyState` 至少到可播放，且当前时间落在已缓冲区间）才开始停留 2 秒；缓冲期间按钮保持显示，这两秒里或缓冲期间再点一次就重新等待。2 秒结束后，按钮恢复成和控制条一起隐藏。
 - 全屏时画面按原比例放大，裁掉上下或左右黑边，尽量铺满全屏，不拉伸。退出全屏后恢复原来的适应方式。页面全屏（Plyr 的 `.plyr--fullscreen-active`、没有 Fullscreen API 时的 `.plyr--fullscreen-fallback`，以及 Fullscreen API / webkit 全屏元素是播放器或 `video` 本身）都会这样裁切。Via 若把视频交给浏览器自己的原生全屏画面，页面样式改不到那一层。
 - 连续跳转只同时发一次，等上一次跳完再补最新位置，跳转后画面不动会自动重新拉流，避免卡住。
 - 脚本只使用 `video` 元素的标准接口，不修改网站的播放器配置。
@@ -43,7 +43,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-p
 ### MissAV 页面
 
 - 分享按钮旁边的按钮是「BTSOW」。点击后向共享库要当前可用的官方搜索站。旧 SPA 打开 `https://{源站}/search/番号`；当前 so2 打开 `https://so2.btsow.top/search?key=番号&ap=1`。库会立刻并行探测内置候选，第一个确认能打开搜索应用的源站胜出；探测到 `bt1`/`bt2` 外壳时会继续追真实源站。成功的源站一直用到它真的失败；随后打不开时作废缓存并再探测。
-- 「BTSOW」右侧是「sukebei」。点击后用 `GM_xmlhttpRequest` 请求 `https://sukebei.nyaa.si/?page=rss&q=番号&s=seeders&o=desc`，把返回的标题、体积、做种/下载数和由 `infoHash` 拼出的磁力列在与「下载」相同的列表里；每一项右侧同样是「Download To Nas」，提交到 NAS 迅雷。列表仍按中文字幕标记优先、体积从大到小排序。
+- 「BTSOW」右侧是「sukebei」。点击后用 `GM_xmlhttpRequest` 请求 `https://sukebei.nyaa.si/?page=rss&q=番号&s=seeders&o=desc`，把返回的标题、体积、做种/下载数和由 `infoHash` 拼出的磁力列在与「下载」相同的列表里；点击条目名称会复制该条磁力下载链接，并提示「已复制」。每一项右侧同样是「Download To Nas」，提交到 NAS 迅雷。列表仍按中文字幕标记优先、体积从大到小排序。普通「下载」磁力列表的名称不会因此变成复制按钮。
 - 「收藏」「片单」右侧的「下载」（繁体页面为「下載」）改为弹出磁力下载列表，数据来自页面里的「磁力下载」标签；每一项右侧有「Download To Nas」按钮，用共享的 `NasXunleiButton` 提交到 NAS 迅雷。
 - 有些影片网页本身没有「下载」按钮：只要「磁力下载」里有可用链接，脚本会在「分享」左侧补一个样式一致的「下载」按钮，点击弹出同样的磁力列表；网页自带「下载」时不重复添加。
 - 磁力列表的排序：名称带中文字幕标记的排在前面（`C`、`-C`、`_C`、`UC`、`ch`、`chs`、`cht`，以及「中文字幕」「字幕」「中字」等；名称里的零宽字符会先去掉）；两组内部都按体积从大到小，体积相同保持页面原来的先后，没有体积的排在本组最后。
@@ -51,7 +51,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-p
 
 ### BTSOW 页面
 
-打开 SPA 域名（`btsow.yachts` / `lat` / `com` / `live`）或 Classic 域名（`bt1.btsow.me` / `bt2.btsow.me` / `so2.btsow.top` 等）时，脚本只调用共享库的 `startBtsow()`，不执行 MissAV 的广告屏蔽和弹窗拦截。界面和 NAS 按钮都在 `btsow-cold.lib.js` 里：
+打开 SPA 域名（`btsow.garden` / `yachts` / `lat` / `com` / `live`）或 Classic 域名（`bt1.btsow.me` / `bt2.btsow.me` / `so2.btsow.top` 等）时，脚本只调用共享库的 `startBtsow()`，不执行 MissAV 的广告屏蔽和弹窗拦截。界面和 NAS 按钮都在 `btsow-cold.lib.js` 里：
 
 - 两套 UI 都套性冷淡排版。打开 `bt1`/`bt2` 外壳页时会先跳到 iframe 里的真实源站（如 `so2.btsow.top`）。
 - SPA 搜索行是 `.data-row` + `/magnet/detail/{hash}`；Classic 搜索行是 `.data-list > .row` + `/magnet/detail/hash/{hash}`。每一行标题左侧是一个只有图标的「Download To Nas」，点一下直接提交该行磁力。搜索结果上没有复制按钮。
@@ -76,7 +76,7 @@ https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-p
 `vendor/nas-xunlei-button.lib.js` 和 `vendor/btsow-cold.lib.js` 是从 bts_web_tool 按提交复制的。当前提交、分支和刷新命令写在 [vendor/README.md](vendor/README.md) 和 [vendor/SOURCE](vendor/SOURCE)。
 
 ```bash
-scripts/vendor-bts-libs.sh 33c64868435c6643ef1a9248b497d29eab6a83e3
+scripts/vendor-bts-libs.sh 9c671a75972e6c0ed92c37df307c888f9b0b71f1
 node scripts/bundle-missav.js
 node scripts/check-missav.js
 ```

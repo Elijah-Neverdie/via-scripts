@@ -1,9 +1,9 @@
 // ==UserScript==
-// @name         MissAV PC 辅助 1.2.0
-// @name:zh-CN   MissAV PC 辅助 1.2.0
+// @name         MissAV PC 辅助 1.3.0
+// @name:zh-CN   MissAV PC 辅助 1.3.0
 // @namespace    https://github.com/Elijah-Neverdie/via-scripts
-// @version      1.2.0
-// @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）和 sukebei 搜索；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
+// @version      1.3.0
+// @description  PC 浏览器：分享旁增加 BTSOW 搜索（自动探测当前可用官方域名）和 sukebei 搜索；Sukebei 列表点击条目名称可复制下载链接；视频下方“下载”弹出磁力列表，可一键下载到 NAS 迅雷；屏蔽右下角悬浮广告（含短剧推广）。BTSOW 页面使用性冷淡排版，搜索结果可复制磁力，详情页可 Download To Nas。不改动播放器。
 // @author       Elijah-Neverdie
 // @homepageURL  https://github.com/Elijah-Neverdie/via-scripts
 // @updateURL    https://github.com/Elijah-Neverdie/via-scripts/releases/latest/download/missav-pc.user.js
@@ -27,6 +27,8 @@
 // @match        *://*.btsow.com/*
 // @match        *://btsow.live/*
 // @match        *://*.btsow.live/*
+// @match        *://btsow.garden/*
+// @match        *://*.btsow.garden/*
 // @match        *://bt1.btsow.me/*
 // @match        *://*.bt1.btsow.me/*
 // @match        *://bt2.btsow.me/*
@@ -44,6 +46,8 @@
 // @connect      btsow.lat
 // @connect      btsow.com
 // @connect      btsow.live
+// @connect      btsow.garden
+// @connect      *.btsow.garden
 // @connect      bt1.btsow.me
 // @connect      bt2.btsow.me
 // @connect      so2.btsow.top
@@ -136,7 +140,7 @@
     style.id = STYLE_ID;
     style.textContent =
       "html.via-missav-lock,html.via-missav-lock body{overflow:hidden!important;}" +
-      "#" + BTN_ID + ",#" + SUKEBEI_BTN_ID + ",#" + MAGNET_BTN_ID + "{display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;}" +
+      "#" + BTN_ID + ",#" + SUKEBEI_BTN_ID + ",#" + MAGNET_BTN_ID + "{display:inline-flex!important;align-items:center;gap:.4rem;cursor:pointer;visibility:visible!important;}" +
       "#" + BTN_ID + " svg,#" + SUKEBEI_BTN_ID + " svg,#" + MAGNET_BTN_ID + " svg{width:1.25rem;height:1.25rem;flex:none;}" +
       "#via-missav-toast{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);" +
       "z-index:2147483647;padding:.65rem 1rem;border-radius:12px;font-size:14px;line-height:1.45;white-space:pre-line;text-align:center;" +
@@ -187,6 +191,8 @@
       "#via-nasxl-dialog .via-nasxl-dbtn.is-primary:hover:not(:disabled){background:#3b4252;}" +
       "#via-nasxl-dialog .via-nasxl-dbtn:disabled{opacity:.5;cursor:wait;}" +
       "#" + MAGNET_ID + " .via-m-name{display:block;font-size:14px;color:#ebcb8b;word-break:break-all;user-select:text;}" +
+      "#" + MAGNET_ID + " .via-m-name-copy{cursor:pointer;}" +
+      "#" + MAGNET_ID + " .via-m-name-copy:hover{text-decoration:underline;}" +
       "#" + MAGNET_ID + " .via-m-tag{display:inline-block;margin-left:.5em;padding:0 .45em;border-radius:4px;" +
       "font-size:12px;color:#fff;background:#bf616a;vertical-align:baseline;}" +
       "#" + MAGNET_ID + " .via-m-meta{display:block;margin-top:.15rem;font-size:12px;color:rgba(236,239,244,.6);user-select:text;}" +
@@ -252,10 +258,10 @@
     return svg;
   }
 
-  /* 官方入口以 https://tellme.pw/btsow 为准；当前列出 btsow.yachts / btsow.com，
-     并保留 btsow.lat、btsow.live 作为候选。按钮会先探测当前可用源站再打开搜索。 */
+  /* 官方入口以 https://tellme.pw/btsow 为准；当前列出 btsow.garden / btsow.com，
+     并保留 btsow.yachts、btsow.lat、btsow.live 作为候选。按钮会先探测当前可用源站再打开搜索。 */
   var BTSOW_PORTALS = ["https://tellme.pw/btsow", "https://btsow.icu/"];
-  var BTSOW_FALLBACK_HOSTS = ["btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "bt2.btsow.me", "so2.btsow.top"];
+  var BTSOW_FALLBACK_HOSTS = ["btsow.garden", "btsow.yachts", "btsow.lat", "btsow.com", "btsow.live", "bt1.btsow.me", "bt2.btsow.me", "so2.btsow.top"];
   var BTSOW_ORIGIN_KEY = "btsow_origin";
   var BTSOW_HOSTS_KEY = "btsow_official_hosts";
   var BTSOW_HOSTS_TTL = 10 * 60 * 1000;
@@ -1105,10 +1111,11 @@
 
     var clickHint =
       (el.getAttribute("@click") || "") +
+      (el.getAttribute("@click.prevent") || "") +
       (el.getAttribute("x-on:click") || "") +
       (el.getAttribute("x-on:click.prevent") || "") +
       (el.getAttribute("wire:click") || "");
-    if (/share/i.test(clickHint) && /modal|open|true|show/i.test(clickHint)) return true;
+    if (/share/i.test(clickHint) && /modal|open|true|show|togglepanel/i.test(clickHint)) return true;
 
     var svg = el.querySelector("svg");
     if (svg) {
@@ -1119,18 +1126,39 @@
     return false;
   }
 
+  function shareIsVisible(el) {
+    var style;
+    var rects;
+    if (!el) return false;
+    if (el.hidden) return false;
+    try {
+      style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    } catch (e) {
+      style = null;
+    }
+    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+    rects = el.getClientRects ? el.getClientRects() : null;
+    if (rects && !rects.length) return false;
+    return true;
+  }
+
   function findShareButton() {
     var nodes = document.querySelectorAll('button, a, [role="button"]');
     var i;
     var el;
+    var firstTextShare = null;
     var firstIconShare = null;
     for (i = 0; i < nodes.length; i++) {
       el = nodes[i];
       if (!looksLikeShare(el)) continue;
-      if (compactText(el).length) return el;
-      if (!firstIconShare) firstIconShare = el;
+      if (compactText(el).length) {
+        if (shareIsVisible(el)) return el;
+        if (!firstTextShare) firstTextShare = el;
+      } else if (!firstIconShare) {
+        firstIconShare = el;
+      }
     }
-    return firstIconShare;
+    return firstTextShare || firstIconShare;
   }
 
   /* ---- 视频下方“下载”：弹出页面「磁力下载」里的列表 ---- */
@@ -1284,7 +1312,7 @@
     head.appendChild(title);
     head.appendChild(actions);
     sheet.appendChild(head);
-    for (i = 0; i < items.length; i++) sheet.appendChild(magnetItem(items[i]));
+    for (i = 0; i < items.length; i++) sheet.appendChild(magnetItem(items[i], heading === "Sukebei"));
     wrap.appendChild(back);
     wrap.appendChild(sheet);
     (document.body || document.documentElement).appendChild(wrap);
@@ -1293,7 +1321,7 @@
     closeBtn.focus();
   }
 
-  function magnetItem(item) {
+  function magnetItem(item, copyName) {
     var row = document.createElement("div");
     var info = document.createElement("div");
     var name = document.createElement("span");
@@ -1311,6 +1339,17 @@
       tag.className = "via-m-tag";
       tag.textContent = tags[i];
       name.appendChild(tag);
+    }
+    if (copyName && item.href) {
+      name.className += " via-m-name-copy";
+      name.setAttribute("role", "button");
+      name.setAttribute("title", "点击复制下载链接");
+      name.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (copyText(item.href)) toast("已复制");
+        else toast("复制失败", true);
+      });
     }
     meta.className = "via-m-meta";
     if (item.size) parts.push(item.size);
